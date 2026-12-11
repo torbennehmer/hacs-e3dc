@@ -24,6 +24,16 @@ from .coordinator import E3DCCoordinator
 _LOGGER = logging.getLogger(__name__)
 
 
+# Maps optional capabilities to the number keys they gate.
+_NUMBER_CAPABILITY_KEYS: dict[str, str] = {
+    "ems-ep-reserve": "ep_reserve",
+    "ems-peak-shaving-power": "peak_shaving",
+    "ems-max-fuse-power": "max_fuse_power",
+    "ems-connected-power": "connected_power",
+    "ems-ep-delay": "ep_delay",
+}
+
+
 @dataclass(slots=True, frozen=True)
 class E3DCNumberEntityDescription(NumberEntityDescription):
     """Derived helper for advanced configs."""
@@ -142,6 +152,10 @@ async def async_setup_entry(
     )
 
     for description in NUMBER_DESCRIPTIONS:
+        # Only create numbers for optional features the device supports.
+        cap = _NUMBER_CAPABILITY_KEYS.get(description.key)
+        if cap is not None and not coordinator.has_capability(cap):
+            continue
         if getattr(description, "enabling_depends_on_wallbox", False):
             desc = replace(
                 description, entity_registry_enabled_default=wallboxes_present

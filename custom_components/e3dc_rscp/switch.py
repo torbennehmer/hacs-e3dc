@@ -203,6 +203,11 @@ async def async_setup_entry(
     entities: list[E3DCSwitch] = []
     wallboxes_present = len(coordinator.wallboxes) > 0
     for description in SWITCHES:
+        # EP wallbox switch only when the device supports it.
+        if description.key == "ems-ep-wallbox-allow" and not coordinator.has_capability(
+            "ep_wallbox"
+        ):
+            continue
         # If enabling_depends_on_wallbox, set entity_registry_enabled_default accordingly
         if getattr(description, "enabling_depends_on_wallbox", False):
             # Create a new instance with the correct flag

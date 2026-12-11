@@ -1072,9 +1072,6 @@
             },
             "ems-generator-mode": {
                 "name": "Generator mode"
-            },
-            "wallbox-mode": {
-                "name": "Wallbox mode"
             }
         }
     },

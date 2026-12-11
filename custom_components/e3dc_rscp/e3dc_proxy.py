@@ -1237,6 +1237,13 @@ class E3DCProxy:
         return self.e3dc.sendRequestTag(RscpTag.EMS_REQ_REGULATOR_MODE, keepAlive=True)
 
     @e3dc_call
+    def get_supported_regulator_modes(self) -> Any:
+        """Get the bitmask of supported regulator modes."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_SUPPORTED_REGULATOR_MODES, keepAlive=True
+        )
+
+    @e3dc_call
     def set_regulator_mode(self, mode: int) -> None:
         """Set the regulator mode."""
         self.e3dc.sendRequest(
@@ -1380,39 +1387,6 @@ class E3DCProxy:
         """Set idle periods. Each period: {type, day, active, start_h, start_m, end_h, end_m}."""
         self.e3dc.set_idle_periods(periods, keepAlive=True)
         return True
-
-    # ── Wallbox mode ───────────────────────────────────────────────────
-
-    @e3dc_call
-    def get_wallbox_mode(self, wallbox_index: int) -> Any:
-        """Get the wallbox charging mode."""
-        req = self.e3dc.sendRequest(
-            (
-                "WB_REQ_DATA",
-                "Container",
-                [
-                    ("WB_INDEX", "UChar8", wallbox_index),
-                    ("WB_REQ_MODE", "None", None),
-                ],
-            ),
-            keepAlive=True,
-        )
-        return rscpFindTagIndex(req, "WB_MODE")
-
-    @e3dc_call
-    def set_wallbox_mode(self, mode: int, wallbox_index: int) -> None:
-        """Set the wallbox charging mode."""
-        self.e3dc.sendRequest(
-            (
-                "WB_REQ_DATA",
-                "Container",
-                [
-                    ("WB_INDEX", "UChar8", wallbox_index),
-                    ("WB_REQ_SET_MODE", "UChar8", mode),
-                ],
-            ),
-            keepAlive=True,
-        )
 
     # ── PVI set power/system mode ──────────────────────────────────────
 

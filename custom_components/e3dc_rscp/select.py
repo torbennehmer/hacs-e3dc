@@ -38,80 +38,58 @@ async def async_setup_entry(
     coordinator: E3DCCoordinator = hass.data[DOMAIN][entry.unique_id]
     entities: list[E3DCSelect] = []
 
-    # Regulator mode
-    entities.append(
-        E3DCSelect(
-            coordinator,
-            E3DCSelectEntityDescription(
-                key="ems-regulator-mode",
-                translation_key="ems-regulator-mode",
-                icon="mdi:tune",
-                entity_category=EntityCategory.CONFIG,
-                options=["0", "1", "2"],  # will be updated from coordinator
-                async_select_option_action=lambda coordinator, option: (
-                    coordinator.async_set_regulator_mode(int(option))
-                ),
-            ),
-            entry.unique_id,
-        )
-    )
-
-    # Regulator strategy
-    entities.append(
-        E3DCSelect(
-            coordinator,
-            E3DCSelectEntityDescription(
-                key="ems-regulator-strategy",
-                translation_key="ems-regulator-strategy",
-                icon="mdi:stratagem",
-                entity_category=EntityCategory.CONFIG,
-                options=["0", "1", "2"],
-                async_select_option_action=lambda coordinator, option: (
-                    coordinator.async_set_regulator_strategy(int(option))
-                ),
-            ),
-            entry.unique_id,
-        )
-    )
-
-    # Generator mode
-    entities.append(
-        E3DCSelect(
-            coordinator,
-            E3DCSelectEntityDescription(
-                key="ems-generator-mode",
-                translation_key="ems-generator-mode",
-                icon="mdi:engine",
-                entity_category=EntityCategory.CONFIG,
-                options=["0", "1"],
-                async_select_option_action=lambda coordinator, option: (
-                    coordinator.async_set_generator_mode(int(option))
-                ),
-            ),
-            entry.unique_id,
-        )
-    )
-
-    for wallbox in coordinator.wallboxes:
-        unique_id = list(wallbox["deviceInfo"]["identifiers"])[0][1]
-        wallbox_key = wallbox["key"]
-
-        # Wallbox mode
+    # Regulator mode / strategy — only when the device supports regulation
+    if coordinator.has_capability("regulator"):
         entities.append(
             E3DCSelect(
                 coordinator,
                 E3DCSelectEntityDescription(
-                    key=f"{wallbox_key}-wallbox-mode",
-                    translation_key="wallbox-mode",
-                    icon="mdi:ev-station",
+                    key="ems-regulator-mode",
+                    translation_key="ems-regulator-mode",
+                    icon="mdi:tune",
                     entity_category=EntityCategory.CONFIG,
-                    options=["0", "1", "2"],
-                    async_select_option_action=lambda coordinator, option, idx=wallbox["index"]: (
-                        coordinator.async_set_wallbox_mode(int(option), idx)
+                    options=["0", "1", "2"],  # will be updated from coordinator
+                    async_select_option_action=lambda coordinator, option: (
+                        coordinator.async_set_regulator_mode(int(option))
                     ),
                 ),
-                unique_id,
-                wallbox["deviceInfo"],
+                entry.unique_id,
+            )
+        )
+
+        entities.append(
+            E3DCSelect(
+                coordinator,
+                E3DCSelectEntityDescription(
+                    key="ems-regulator-strategy",
+                    translation_key="ems-regulator-strategy",
+                    icon="mdi:stratagem",
+                    entity_category=EntityCategory.CONFIG,
+                    options=["0", "1", "2"],
+                    async_select_option_action=lambda coordinator, option: (
+                        coordinator.async_set_regulator_strategy(int(option))
+                    ),
+                ),
+                entry.unique_id,
+            )
+        )
+
+    # Generator mode — only when the device has a generator
+    if coordinator.has_capability("generator"):
+        entities.append(
+            E3DCSelect(
+                coordinator,
+                E3DCSelectEntityDescription(
+                    key="ems-generator-mode",
+                    translation_key="ems-generator-mode",
+                    icon="mdi:engine",
+                    entity_category=EntityCategory.CONFIG,
+                    options=["0", "1"],
+                    async_select_option_action=lambda coordinator, option: (
+                        coordinator.async_set_generator_mode(int(option))
+                    ),
+                ),
+                entry.unique_id,
             )
         )
 

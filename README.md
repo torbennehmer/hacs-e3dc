@@ -202,6 +202,13 @@ and controlling your E3DC system. The following tables list all entities
 grouped by category. Diagnostic entities are disabled by default and must
 be enabled manually.
 
+**Device-dependent features:** Optional features (DC/DC converter,
+regulator mode, generator, peak shaving, emergency-power reserve/delay,
+fuse/connected power) are detected at startup. Entities are only created
+when the connected E3DC model actually reports the corresponding data —
+unsupported features are skipped entirely, so no unavailable entities
+appear and no timeouts are caused during polling.
+
 ### Plant Sensors
 
 The core power-flow sensors providing an overview of solar production,
@@ -350,7 +357,6 @@ entity category.
 | Regulator mode | device-specific | EMS regulator operating mode |
 | Regulator strategy | device-specific | EMS regulation strategy |
 | Generator mode | device-specific | Backup generator mode |
-| Wallbox mode | device-specific | Wallbox charging strategy (per wallbox) |
 
 ### System Controls (Buttons)
 

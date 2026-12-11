@@ -41,6 +41,35 @@ from .coordinator import E3DCCoordinator
 _LOGGER = logging.getLogger(__name__)
 
 
+# Maps optional capabilities to the sensor keys they gate. Sensors are only
+# created when the device actually reports the corresponding feature.
+_CAPABILITY_SENSOR_KEYS: dict[str, tuple[str, ...]] = {
+    "dcdc": (
+        "dcdc-state",
+        "dcdc-substate",
+        "dcdc-u-bat",
+        "dcdc-u-dcl",
+        "dcdc-i-bat",
+        "dcdc-i-dcl",
+        "dcdc-p-bat",
+        "dcdc-p-dcl",
+    ),
+    "ep_reserve": ("ems-ep-reserve",),
+    "peak_shaving": ("ems-peak-shaving-power",),
+    "max_fuse_power": ("ems-max-fuse-power",),
+    "connected_power": ("ems-connected-power",),
+    "ep_delay": ("ems-ep-delay",),
+}
+
+
+def _capability_allows(coordinator: E3DCCoordinator, key: str) -> bool:
+    """Return True if the sensor key's capability (if any) is supported."""
+    for capability, keys in _CAPABILITY_SENSOR_KEYS.items():
+        if key in keys:
+            return coordinator.has_capability(capability)
+    return True
+
+
 @dataclass(frozen=True)
 class E3DCSensorEntityDescription(SensorEntityDescription):
     """Class describing E3DC Sensor entities."""
@@ -536,6 +565,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="dcdc-u-bat",
         translation_key="dcdc-u-bat",
+        entity_registry_enabled_default=False,
         icon="mdi:flash",
         native_unit_of_measurement=UnitOfElectricPotential.VOLT,
         device_class=SensorDeviceClass.VOLTAGE,
@@ -546,6 +576,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="dcdc-u-dcl",
         translation_key="dcdc-u-dcl",
+        entity_registry_enabled_default=False,
         icon="mdi:flash",
         native_unit_of_measurement=UnitOfElectricPotential.VOLT,
         device_class=SensorDeviceClass.VOLTAGE,
@@ -556,6 +587,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="dcdc-i-bat",
         translation_key="dcdc-i-bat",
+        entity_registry_enabled_default=False,
         icon="mdi:current-dc",
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
         device_class=SensorDeviceClass.CURRENT,
@@ -566,6 +598,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="dcdc-i-dcl",
         translation_key="dcdc-i-dcl",
+        entity_registry_enabled_default=False,
         icon="mdi:current-dc",
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
         device_class=SensorDeviceClass.CURRENT,
@@ -576,6 +609,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="dcdc-p-bat",
         translation_key="dcdc-p-bat",
+        entity_registry_enabled_default=False,
         icon="mdi:battery-charging",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
@@ -586,6 +620,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="dcdc-p-dcl",
         translation_key="dcdc-p-dcl",
+        entity_registry_enabled_default=False,
         icon="mdi:flash",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
@@ -714,6 +749,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="sys-update-status",
         translation_key="sys-update-status",
+        entity_registry_enabled_default=False,
         icon="mdi:update",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
@@ -741,6 +777,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="bat-bpm-status",
         translation_key="bat-bpm-status",
+        entity_registry_enabled_default=False,
         icon="mdi:information-outline",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
@@ -778,6 +815,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="ems-used_charge_limit",
         translation_key="ems-used-charge-limit",
+        entity_registry_enabled_default=False,
         icon="mdi:battery-arrow-up",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
@@ -788,6 +826,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="ems-used_discharge_limit",
         translation_key="ems-used-discharge-limit",
+        entity_registry_enabled_default=False,
         icon="mdi:battery-arrow-down",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
@@ -799,6 +838,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="ems-ep-reserve",
         translation_key="ems-ep-reserve",
+        entity_registry_enabled_default=False,
         icon="mdi:battery-lock",
         native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
         suggested_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
@@ -810,6 +850,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="ems-peak-shaving-power",
         translation_key="ems-peak-shaving-power",
+        entity_registry_enabled_default=False,
         icon="mdi:chart-bell-curve",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
@@ -820,6 +861,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="ems-max-fuse-power",
         translation_key="ems-max-fuse-power",
+        entity_registry_enabled_default=False,
         icon="mdi:fuse",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
@@ -830,6 +872,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="ems-connected-power",
         translation_key="ems-connected-power",
+        entity_registry_enabled_default=False,
         icon="mdi:power-plug",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
@@ -840,6 +883,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="ems-ep-delay",
         translation_key="ems-ep-delay",
+        entity_registry_enabled_default=False,
         icon="mdi:timer-outline",
         native_unit_of_measurement="s",
         entity_category=EntityCategory.DIAGNOSTIC,
@@ -1291,6 +1335,9 @@ async def async_setup_entry(
     additional_production_available = coordinator.additional_production_available
     entities: list[E3DCSensor] = []
     for description in SENSOR_DESCRIPTIONS:
+        # Only create sensors for optional features the device supports.
+        if not _capability_allows(coordinator, description.key):
+            continue
         # Enable the aggregated additional-production sensor only when an
         # external source is present (see issue #43). Keep it disabled by
         # default otherwise so installs without an extra inverter stay clean.
