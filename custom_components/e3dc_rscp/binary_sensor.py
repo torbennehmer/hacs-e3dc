@@ -238,6 +238,41 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
         entity_registry_enabled_default=False,
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    # ── System info binary sensors ───────────────────────────────────
+    E3DCBinarySensorEntityDescription(
+        key="sys-server-online",
+        translation_key="sys-server-online",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        on_icon="mdi:server",
+        off_icon="mdi:server-off",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    E3DCBinarySensorEntityDescription(
+        key="sys-system-rebooting",
+        translation_key="sys-system-rebooting",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        on_icon="mdi:restart-alert",
+        off_icon="mdi:restart",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    # ── PVI on-grid binary sensor ────────────────────────────────────
+    E3DCBinarySensorEntityDescription(
+        key="pvi-on-grid",
+        translation_key="pvi-on-grid",
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        on_icon="mdi:power-plug",
+        off_icon="mdi:power-plug-off",
+    ),
+    # ── EMS binary sensors ───────────────────────────────────────────
+    E3DCBinarySensorEntityDescription(
+        key="ems-generator-state",
+        translation_key="ems-generator-state",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        on_icon="mdi:engine",
+        off_icon="mdi:engine-off",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
 )
 
 

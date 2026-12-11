@@ -37,6 +37,14 @@ code.
     - [Password limitations](#password-limitations)
     - [Network restriction](#network-restriction)
   - [Unsupported features configuration schemes](#unsupported-features-configuration-schemes)
+- [Available Entities](#available-entities)
+  - [Plant Sensors](#plant-sensors)
+  - [DC/DC Converter](#dcdc-converter)
+  - [PV Inverter Extended](#pv-inverter-extended)
+  - [Battery Extended](#battery-extended)
+  - [System Info Extended](#system-info-extended)
+  - [Wallbox Diagnostics](#wallbox-diagnostics)
+  - [System Controls (Buttons)](#system-controls-buttons)
 - [Actions](#actions)
   - [Set power limits](#set-power-limits)
   - [Clear current power limits](#clear-current-power-limits)
@@ -186,6 +194,126 @@ tcp:
 Currently, the following features of pye3dc are not supported:
 
 - Web Connections
+
+## Available Entities
+
+The integration exposes a comprehensive set of entities for monitoring
+and controlling your E3DC system. The following tables list all entities
+grouped by category. Diagnostic entities are disabled by default and must
+be enabled manually.
+
+### Plant Sensors
+
+The core power-flow sensors providing an overview of solar production,
+house consumption, battery state, grid exchange and self-sufficiency metrics.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Solar production | sensor | W | Current PV production |
+| House consumption | sensor | W | Current house load |
+| Battery charge / discharge | sensor | W | Battery charging / discharging power |
+| Grid consumption / production | sensor | W | Grid import / export |
+| State of charge (SOC) | sensor | % | Battery state of charge |
+| Autarky | sensor | % | Self-sufficiency ratio |
+| Self consumption | sensor | % | Share of solar used locally |
+| Wallbox consumption | sensor | W | Wallbox power draw (if present) |
+| Emergency power status | sensor | enum | Active / not active / not available |
+| Power mode | sensor | enum | Idle / Charging / Discharging |
+
+Per-phase power, voltage, current, frequency and energy sensors are
+also provided for the grid, inverter and house consumption.
+
+Long-term statistics (autarky, self-consumption, energy totals) are
+available for day, month and year time spans via dedicated `db-day`,
+`db-month` and `db-year` sensors.
+
+### DC/DC Converter
+
+DC-DC converter metrics providing detailed insight into the internal
+power conversion between battery and DC link. All sensors are diagnostic.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| DC/DC converter state | sensor | — | Current state (e.g. `IDLE`) |
+| DC/DC converter substate | sensor | — | Detailed substate (disabled by default) |
+| DC/DC converter battery voltage | sensor | V | Battery-side voltage |
+| DC/DC converter DC link voltage | sensor | V | DC link (intermediate circuit) voltage |
+| DC/DC converter battery current | sensor | A | Battery-side current |
+| DC/DC converter DC link current | sensor | A | DC link current |
+| DC/DC converter battery power | sensor | W | Battery-side power |
+| DC/DC converter DC link power | sensor | W | DC link power |
+
+### PV Inverter Extended
+
+Additional inverter data beyond the standard power-flow metrics.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Inverter grid connected | binary_sensor | — | Whether the inverter is on-grid |
+| Inverter last error | sensor | — | Last inverter error message |
+| Inverter apparent power L1–L3 | sensor | VA | Per-phase apparent power (disabled by default) |
+| Inverter reactive power L1–L3 | sensor | var | Per-phase reactive power (disabled by default) |
+| Inverter energy L1–L3 | sensor | kWh | Total AC energy per phase (disabled by default) |
+
+### Battery Extended
+
+Additional battery data complementing the battery pack/module devices.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Max cell voltage | sensor | V | Highest individual cell voltage |
+| Min cell voltage | sensor | V | Lowest individual cell voltage |
+| Battery BPM status | sensor | — | Battery power management status code |
+| Battery internal resistance | sensor | Ω | Measured internal resistance (disabled by default) |
+
+### System Info Extended
+
+System-level diagnostic data formerly only available via the E3DC web interface.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Filesystem usage | sensor | % | Storage space used, critical for avoiding system crashes |
+| Filesystem size | sensor | — | Total filesystem size (disabled by default) |
+| IP address | sensor | — | Device IP address (disabled by default) |
+| Update status | sensor | — | Firmware update status |
+| Server online | binary_sensor | — | E3DC portal connection status |
+| System rebooting | binary_sensor | — | Whether a system reboot is in progress |
+
+### EMS Extended
+
+Energy Management System sensors providing insight into remaining power
+capabilities and active limits.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Remaining charge power | sensor | W | Available battery charge headroom |
+| Remaining discharge power | sensor | W | Available battery discharge headroom |
+| Used charge limit | sensor | W | Currently active charge power limit |
+| Used discharge limit | sensor | W | Currently active discharge power limit |
+| Generator active | binary_sensor | — | Generator state (disabled by default) |
+
+### Wallbox Diagnostics
+
+Per-wallbox diagnostic sensors providing detailed error, warning and
+temperature readings.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Diagnostic errors | sensor | — | Wallbox error flags (disabled by default) |
+| Diagnostic warnings | sensor | — | Wallbox warning flags (disabled by default) |
+| Temperature 1 | sensor | °C | First temperature sensor (disabled by default) |
+| Temperature 2 | sensor | °C | Second temperature sensor (disabled by default) |
+
+### System Controls (Buttons)
+
+Buttons that trigger one-shot system commands. Use with caution.
+
+| Button | Description |
+|--------|-------------|
+| Start emergency power test | Triggers a controlled off-grid test of the backup power system |
+| Confirm errors | Acknowledges all currently pending system errors |
+| System reboot | Restarts the E3DC unit (**disabled by default**, requires user activation) |
+| Abort charging | Stops an active wallbox charging session (per wallbox) |
 
 ## Actions
 

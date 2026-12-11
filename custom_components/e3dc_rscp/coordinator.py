@@ -500,6 +500,27 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.debug("Polling battery data")
             await self.battery_manager.async_load_and_process_battery_data()
 
+        _LOGGER.debug("Polling DCDC converter data")
+        await self._load_and_process_dcdc_data()
+
+        _LOGGER.debug("Polling PVI extended data")
+        await self._load_and_process_pvi_extended()
+
+        _LOGGER.debug("Polling system info extended data")
+        await self._load_and_process_system_info_extended()
+
+        _LOGGER.debug("Polling battery extended data")
+        await self._load_and_process_battery_extended()
+
+        _LOGGER.debug("Polling remaining battery power")
+        await self._load_and_process_remaining_battery_power()
+
+        _LOGGER.debug("Polling EMS limits data")
+        await self._load_and_process_ems_limits()
+
+        _LOGGER.debug("Polling generator state")
+        await self._load_and_process_generator_state()
+
         # Only poll power statstics once per minute. E3DC updates it only once per 15
         # minutes anyway, this should be a good compromise to get the metrics shortly
         # before the end of the day.
@@ -687,6 +708,134 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for key, value in request_data.items():
             self._mydata[key] = value
 
+    async def _load_and_process_dcdc_data(self) -> None:
+        """Load and process DC-DC converter status data."""
+        try:
+            request_data: dict[str, Any] = await self.hass.async_add_executor_job(
+                self.proxy.get_dcdc_data
+            )
+        except HomeAssistantError as ex:
+            _LOGGER.warning("Failed to load DCDC data, not updating data: %s", ex)
+            return
+
+        self._mydata["dcdc-state"] = request_data.get("state")
+        self._mydata["dcdc-substate"] = request_data.get("substate")
+        self._mydata["dcdc-u-bat"] = request_data.get("u_bat")
+        self._mydata["dcdc-u-dcl"] = request_data.get("u_dcl")
+        self._mydata["dcdc-i-bat"] = request_data.get("i_bat")
+        self._mydata["dcdc-i-dcl"] = request_data.get("i_dcl")
+        self._mydata["dcdc-p-bat"] = request_data.get("p_bat")
+        self._mydata["dcdc-p-dcl"] = request_data.get("p_dcl")
+
+    async def _load_and_process_pvi_extended(self) -> None:
+        """Load PVI on-grid status, last error, apparent/reactive power."""
+        if self._isFarmController:
+            return
+        try:
+            on_grid_data = await self.hass.async_add_executor_job(
+                self.proxy.get_pvi_on_grid
+            )
+            power_data = await self.hass.async_add_executor_job(
+                self.proxy.get_pvi_apparent_reactive_power
+            )
+            energy_data = await self.hass.async_add_executor_job(
+                self.proxy.get_pvi_ac_energy_all
+            )
+        except HomeAssistantError as ex:
+            _LOGGER.warning("Failed to load PVI extended data: %s", ex)
+            return
+
+        self._mydata["pvi-on-grid"] = on_grid_data.get("on_grid")
+        self._mydata["pvi-last-error"] = on_grid_data.get("last_error")
+        for key, value in power_data.items():
+            self._mydata[f"pvi-{key}"] = value
+        for key, value in energy_data.items():
+            self._mydata[f"pvi-ac-{key}"] = value
+
+    async def _load_and_process_system_info_extended(self) -> None:
+        """Load filesystem usage, network info, server status, update status."""
+        try:
+            fs_data = await self.hass.async_add_executor_job(self.proxy.get_fs_usage)
+            network_data = await self.hass.async_add_executor_job(
+                self.proxy.get_network_info
+            )
+            server_data = await self.hass.async_add_executor_job(
+                self.proxy.get_server_online_status
+            )
+            update_status = await self.hass.async_add_executor_job(
+                self.proxy.get_update_status
+            )
+        except HomeAssistantError as ex:
+            _LOGGER.warning("Failed to load system info extended: %s", ex)
+            return
+
+        for key, value in fs_data.items():
+            self._mydata[f"sys-{key}"] = value
+        self._mydata["sys-ip-address"] = network_data.get("ip_address")
+        self._mydata["sys-subnet-mask"] = network_data.get("subnet_mask")
+        self._mydata["sys-gateway"] = network_data.get("gateway")
+        self._mydata["sys-dns"] = network_data.get("dns")
+        self._mydata["sys-dhcp-status"] = network_data.get("dhcp_status")
+        self._mydata["sys-server-online"] = server_data.get("server_online")
+        self._mydata["sys-system-rebooting"] = server_data.get("system_rebooting")
+        self._mydata["sys-update-status"] = update_status
+
+    async def _load_and_process_battery_extended(self) -> None:
+        """Load battery cell voltage range, BPM status and internals."""
+        try:
+            cell_data = await self.hass.async_add_executor_job(
+                self.proxy.get_battery_cell_voltage_range
+            )
+            internals = await self.hass.async_add_executor_job(
+                self.proxy.get_battery_internals
+            )
+        except HomeAssistantError as ex:
+            _LOGGER.warning("Failed to load battery extended data: %s", ex)
+            return
+
+        self._mydata["bat-max-cell-voltage"] = cell_data.get("max_cell_voltage")
+        self._mydata["bat-min-cell-voltage"] = cell_data.get("min_cell_voltage")
+        self._mydata["bat-bpm-status"] = internals.get("bpm_status")
+        self._mydata["bat-measured-resistance"] = internals.get("measured_resistance")
+
+    async def _load_and_process_remaining_battery_power(self) -> None:
+        """Load remaining battery charge/discharge power."""
+        try:
+            data = await self.hass.async_add_executor_job(
+                self.proxy.get_remaining_battery_power
+            )
+        except HomeAssistantError as ex:
+            _LOGGER.warning("Failed to load remaining battery power: %s", ex)
+            return
+
+        self._mydata["ems-remaining-charge-power"] = data.get("remaining_charge_power")
+        self._mydata["ems-remaining-discharge-power"] = data.get("remaining_discharge_power")
+
+    async def _load_and_process_ems_limits(self) -> None:
+        """Load used charge/discharge limits."""
+        try:
+            data = await self.hass.async_add_executor_job(
+                self.proxy.get_used_charge_discharge_limits
+            )
+        except HomeAssistantError as ex:
+            _LOGGER.warning("Failed to load EMS limits: %s", ex)
+            return
+
+        for key, value in data.items():
+            self._mydata[f"ems-{key}"] = value
+
+    async def _load_and_process_generator_state(self) -> None:
+        """Load generator state."""
+        try:
+            data = await self.hass.async_add_executor_job(
+                self.proxy.get_generator_state
+            )
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Failed to load generator state: %s", ex)
+            return
+
+        self._mydata["ems-generator-state"] = bool(data.get("generator_state"))
+
     async def _load_and_process_emergency_power_status(self) -> None:
         """Load and process detailed EMS emergency power status."""
         try:
@@ -813,6 +962,22 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     formatted_key = "charging"
                 wallbox_key = wallbox["key"]
                 self._mydata[f"{wallbox_key}-{formatted_key}"] = value
+
+            # Also load wallbox diagnostics (temperatures, error/warning flags)
+            try:
+                diag_data: dict[str, Any] = await self.hass.async_add_executor_job(
+                    self.proxy.get_wallbox_diagnostics, wallbox["index"]
+                )
+                self._mydata[f"{wallbox_key}-diag-errors"] = diag_data.get("diag_errors")
+                self._mydata[f"{wallbox_key}-diag-warnings"] = diag_data.get("diag_warnings")
+                self._mydata[f"{wallbox_key}-diag-temp-1"] = diag_data.get("diag_temp_1")
+                self._mydata[f"{wallbox_key}-diag-temp-2"] = diag_data.get("diag_temp_2")
+            except HomeAssistantError as ex:
+                _LOGGER.debug(
+                    "Failed to load wallbox %s diagnostics: %s",
+                    wallbox["index"],
+                    ex,
+                )
 
     async def _load_timezone_settings(self) -> None:
         """Load the current timezone offset from the E3DC, using its local timezone data.
@@ -1219,6 +1384,85 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         timedelta(seconds=10),
                         cancel_on_shutdown=True,
                     )
+
+    async def async_start_emergency_power_test(self) -> bool:
+        """Start an emergency power test."""
+        _LOGGER.debug("Starting emergency power test")
+        try:
+            await self.hass.async_add_executor_job(
+                self.proxy.start_emergency_power_test
+            )
+            _LOGGER.debug("Emergency power test started")
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to start emergency power test: %s", ex)
+            return False
+
+    async def async_confirm_errors(self) -> bool:
+        """Confirm/acknowledge all current errors."""
+        _LOGGER.debug("Confirming all errors")
+        try:
+            await self.hass.async_add_executor_job(
+                self.proxy.confirm_errors
+            )
+            _LOGGER.debug("Errors confirmed")
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to confirm errors: %s", ex)
+            return False
+
+    async def async_system_reboot(self) -> bool:
+        """Request a system reboot."""
+        _LOGGER.debug("Requesting system reboot")
+        try:
+            await self.hass.async_add_executor_job(
+                self.proxy.system_reboot
+            )
+            _LOGGER.debug("System reboot requested")
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to request system reboot: %s", ex)
+            return False
+
+    async def async_abort_wallbox_charging(self, wallbox_index: int) -> bool:
+        """Abort a wallbox charging session."""
+        _LOGGER.debug("Aborting wallbox %s charging", wallbox_index)
+        try:
+            await self.hass.async_add_executor_job(
+                self.proxy.abort_wallbox_charging, wallbox_index
+            )
+            _LOGGER.debug("Wallbox %s charging aborted", wallbox_index)
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to abort wallbox charging: %s", ex)
+            return False
+
+    async def async_set_emergency_power(self, enabled: bool) -> bool:
+        """Enable or disable emergency power mode."""
+        _LOGGER.debug("Setting emergency power to %s", enabled)
+        try:
+            await self.hass.async_add_executor_job(
+                self.proxy.set_emergency_power, enabled
+            )
+            _LOGGER.debug("Emergency power set to %s", enabled)
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set emergency power: %s", ex)
+            return False
+
+    async def async_set_ep_wallbox_allow(self, allow: bool) -> bool:
+        """Set whether wallbox is allowed during emergency power."""
+        _LOGGER.debug("Setting EP wallbox allow to %s", allow)
+        try:
+            await self.hass.async_add_executor_job(
+                self.proxy.set_ep_wallbox_allow, allow
+            )
+            self._mydata["ems-ep-wallbox-allow"] = allow
+            _LOGGER.debug("EP wallbox allow set to %s", allow)
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set EP wallbox allow: %s", ex)
+            return False
 
     def is_farm_controller(self) -> bool:
         """Return whether the device is a farm controller."""

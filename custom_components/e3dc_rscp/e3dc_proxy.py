@@ -933,3 +933,436 @@ class E3DCProxy:
         )
 
         return rscpFindTag(data, RscpTag.INFO_IP_ADDRESS)[2]
+
+    # ── DCDC (DC-DC converter) ──────────────────────────────────────────
+
+    @e3dc_call
+    def get_dcdc_data(self, dcdc_index: int = 0) -> dict[str, Any]:
+        """Get DC-DC converter status, voltages, currents and power metrics."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.DCDC_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.DCDC_INDEX, RscpType.Uint16, dcdc_index),
+                    (RscpTag.DCDC_REQ_STATUS_AS_STRING, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_U_BAT, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_U_DCL, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_I_BAT, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_I_DCL, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_P_BAT, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_P_DCL, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        result: dict[str, Any] = {}
+        status_str = rscpFindTag(req, RscpTag.DCDC_STATUS_AS_STRING)
+        if status_str is not None:
+            result["state"] = rscpFindTagIndex(status_str, RscpTag.DCDC_STATE_AS_STRING)
+            result["substate"] = rscpFindTagIndex(status_str, RscpTag.DCDC_SUBSTATE_AS_STRING)
+        result["u_bat"] = rscpFindTagIndex(req, RscpTag.DCDC_U_BAT)
+        result["u_dcl"] = rscpFindTagIndex(req, RscpTag.DCDC_U_DCL)
+        result["i_bat"] = rscpFindTagIndex(req, RscpTag.DCDC_I_BAT)
+        result["i_dcl"] = rscpFindTagIndex(req, RscpTag.DCDC_I_DCL)
+        result["p_bat"] = rscpFindTagIndex(req, RscpTag.DCDC_P_BAT)
+        result["p_dcl"] = rscpFindTagIndex(req, RscpTag.DCDC_P_DCL)
+        return result
+
+    # ── PVI extended data ───────────────────────────────────────────────
+
+    @e3dc_call
+    def get_pvi_on_grid(self) -> dict[str, Any]:
+        """Get PVI on-grid and last error status."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.PVI_REQ_ON_GRID, RscpType.NoneType, None),
+                    (RscpTag.PVI_REQ_LAST_ERROR, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        return {
+            "on_grid": rscpFindTagIndex(req, RscpTag.PVI_ON_GRID),
+            "last_error": rscpFindTagIndex(req, RscpTag.PVI_LAST_ERROR),
+        }
+
+    @e3dc_call
+    def get_pvi_apparent_reactive_power(self) -> dict[str, Any]:
+        """Get PVI apparent and reactive power per phase."""
+        result: dict[str, Any] = {}
+        for phase in range(3):
+            req = self.e3dc.sendRequest(
+                (
+                    RscpTag.PVI_REQ_DATA,
+                    RscpType.Container,
+                    [
+                        (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                        (RscpTag.PVI_REQ_AC_APPARENTPOWER, RscpType.Uint16, phase),
+                        (RscpTag.PVI_REQ_AC_REACTIVEPOWER, RscpType.Uint16, phase),
+                    ],
+                ),
+                keepAlive=True,
+            )
+            result[f"apparent_l{phase + 1}"] = self._pvi_value(req, RscpTag.PVI_AC_APPARENTPOWER)
+            result[f"reactive_l{phase + 1}"] = self._pvi_value(req, RscpTag.PVI_AC_REACTIVEPOWER)
+        return result
+
+    @e3dc_call
+    def get_pvi_ac_energy_all(self) -> dict[str, Any]:
+        """Get total AC energy produced per phase."""
+        result: dict[str, Any] = {}
+        for phase in range(3):
+            req = self.e3dc.sendRequest(
+                (
+                    RscpTag.PVI_REQ_DATA,
+                    RscpType.Container,
+                    [
+                        (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                        (RscpTag.PVI_REQ_AC_ENERGY_ALL, RscpType.Uint16, phase),
+                    ],
+                ),
+                keepAlive=True,
+            )
+            result[f"energy_l{phase + 1}"] = self._pvi_value(req, RscpTag.PVI_AC_ENERGY_ALL)
+        return result
+
+    # ── System info ─────────────────────────────────────────────────────
+
+    @e3dc_call
+    def get_fs_usage(self) -> dict[str, Any]:
+        """Get filesystem usage information."""
+        req = self.e3dc.sendRequest(
+            (RscpTag.INFO_REQ_GET_FS_USAGE, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+        return {
+            "fs_size": rscpFindTagIndex(req, RscpTag.INFO_FS_SIZE),
+            "fs_used": rscpFindTagIndex(req, RscpTag.INFO_FS_USED),
+            "fs_available": rscpFindTagIndex(req, RscpTag.INFO_FS_AVAILABLE),
+            "fs_use_percent": rscpFindTagIndex(req, RscpTag.INFO_FS_USE_PERCENT),
+            "inodes": rscpFindTagIndex(req, RscpTag.INFO_INODES),
+            "inodes_used": rscpFindTagIndex(req, RscpTag.INFO_INODES_USED),
+            "inodes_available": rscpFindTagIndex(req, RscpTag.INFO_INODES_AVAILABLE),
+            "inodes_use_percent": rscpFindTagIndex(req, RscpTag.INFO_INODES_USE_PERCENT),
+        }
+
+    @e3dc_call
+    def get_server_online_status(self) -> dict[str, Any]:
+        """Get server online and system rebooting status."""
+        online = self.e3dc.sendRequestTag(RscpTag.SRV_REQ_IS_ONLINE, keepAlive=True)
+        rebooting = self.e3dc.sendRequestTag(
+            RscpTag.SYS_REQ_IS_SYSTEM_REBOOTING, keepAlive=True
+        )
+        return {
+            "server_online": online,
+            "system_rebooting": rebooting,
+        }
+
+    @e3dc_call
+    def get_update_status(self) -> Any:
+        """Get firmware update status."""
+        return self.e3dc.sendRequestTag(RscpTag.UM_REQ_UPDATE_STATUS, keepAlive=True)
+
+    @e3dc_call
+    def get_network_info(self) -> dict[str, Any]:
+        """Get network configuration (IP, gateway, DNS, DHCP)."""
+        return {
+            "ip_address": self.e3dc.sendRequestTag(RscpTag.INFO_REQ_IP_ADDRESS, keepAlive=True),
+            "subnet_mask": self.e3dc.sendRequestTag(RscpTag.INFO_REQ_SUBNET_MASK, keepAlive=True),
+            "gateway": self.e3dc.sendRequestTag(RscpTag.INFO_REQ_GATEWAY, keepAlive=True),
+            "dns": self.e3dc.sendRequestTag(RscpTag.INFO_REQ_DNS, keepAlive=True),
+            "dhcp_status": self.e3dc.sendRequestTag(RscpTag.INFO_REQ_DHCP_STATUS, keepAlive=True),
+        }
+
+    # ── Battery extended data ───────────────────────────────────────────
+
+    @e3dc_call
+    def get_battery_cell_voltage_range(self) -> dict[str, Any]:
+        """Get min/max cell voltages for the first battery pack."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.BAT_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.BAT_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.BAT_REQ_MAX_DCB_CELL_VOLTAGE, RscpType.NoneType, None),
+                    (RscpTag.BAT_REQ_MIN_DCB_CELL_VOLTAGE, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        return {
+            "max_cell_voltage": rscpFindTagIndex(req, RscpTag.BAT_MAX_DCB_CELL_VOLTAGE),
+            "min_cell_voltage": rscpFindTagIndex(req, RscpTag.BAT_MIN_DCB_CELL_VOLTAGE),
+        }
+
+    @e3dc_call
+    def get_battery_internals(self) -> dict[str, Any]:
+        """Get battery internal measurements (BPM status, internals)."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.BAT_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.BAT_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.BAT_REQ_BPM_STATUS, RscpType.NoneType, None),
+                    (RscpTag.BAT_REQ_INTERNALS, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        result: dict[str, Any] = {
+            "bpm_status": rscpFindTagIndex(req, RscpTag.BAT_BPM_STATUS),
+        }
+        internals = rscpFindTag(req, RscpTag.BAT_INTERNALS)
+        if internals is not None:
+            result["internal_max_charge_current"] = rscpFindTagIndex(
+                internals, RscpTag.BAT_INTERNAL_MAX_CHARGE_CURRENT,
+            )
+            result["internal_max_discharge_current"] = rscpFindTagIndex(
+                internals, RscpTag.BAT_INTERNAL_MAX_DISCHARGE_CURRENT,
+            )
+        return result
+
+    # ── Wallbox extended diagnostics ────────────────────────────────────
+
+    @e3dc_call
+    def get_wallbox_diagnostics(self, wallbox_index: int) -> dict[str, Any]:
+        """Get wallbox diagnostic values (errors, warnings, temperatures)."""
+        req = self.e3dc.sendRequest(
+            (
+                "WB_REQ_DATA",
+                "Container",
+                [
+                    ("WB_INDEX", "UChar8", wallbox_index),
+                    ("WB_REQ_DIAG_ERRORS", "None", None),
+                    ("WB_REQ_DIAG_WARNINGS", "None", None),
+                    ("WB_REQ_DIAG_TEMP_1", "None", None),
+                    ("WB_REQ_DIAG_TEMP_2", "None", None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        return {
+            "diag_errors": rscpFindTagIndex(req, "WB_DIAG_ERRORS"),
+            "diag_warnings": rscpFindTagIndex(req, "WB_DIAG_WARNINGS"),
+            "diag_temp_1": rscpFindTagIndex(req, "WB_DIAG_TEMP_1"),
+            "diag_temp_2": rscpFindTagIndex(req, "WB_DIAG_TEMP_2"),
+        }
+
+    # ── EMS controls ────────────────────────────────────────────────────
+
+    @e3dc_call
+    def start_emergency_power_test(self) -> bool:
+        """Start an emergency power test."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_START_EMERGENCYPOWER_TEST, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+        return bool(result[2]) if isinstance(result, tuple) and len(result) > 2 else True
+
+    @e3dc_call
+    def get_emergency_power_test_status(self) -> dict[str, Any]:
+        """Get emergency power test status."""
+        req = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_EMERGENCYPOWER_TEST_STATUS, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+        return {
+            "next_teststart": rscpFindTagIndex(req, RscpTag.EMS_EPTEST_NEXT_TESTSTART),
+            "start_counter": rscpFindTagIndex(req, RscpTag.EMS_EPTEST_START_COUNTER),
+            "running": rscpFindTagIndex(req, RscpTag.EMS_EPTEST_RUNNING),
+        }
+
+    @e3dc_call
+    def confirm_errors(self) -> bool:
+        """Confirm/acknowledge all current errors."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_CONFIRM_ERRORS, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+        return bool(result[2]) if isinstance(result, tuple) and len(result) > 2 else True
+
+    @e3dc_call
+    def abort_wallbox_charging(self, wallbox_index: int) -> bool:
+        """Abort wallbox charging session."""
+        result = self.e3dc.sendRequest(
+            (
+                "WB_REQ_DATA",
+                "Container",
+                [
+                    ("WB_INDEX", "UChar8", wallbox_index),
+                    ("WB_REQ_ABORT_CHARGING", "None", None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        return True
+
+    @e3dc_call
+    def get_remaining_battery_power(self) -> dict[str, Any]:
+        """Get remaining battery charge and discharge power."""
+        charge = self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_REMAINING_BAT_CHARGE_POWER, keepAlive=True
+        )
+        discharge = self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_REMAINING_BAT_DISCHARGE_POWER, keepAlive=True
+        )
+        return {
+            "remaining_charge_power": charge,
+            "remaining_discharge_power": discharge,
+        }
+
+    @e3dc_call
+    def get_ep_reserve(self) -> Any:
+        """Get emergency power reserve in watt-hours."""
+        return self.e3dc.sendRequestTag(RscpTag.EMS_REQ_EP_RESERVE, keepAlive=True)
+
+    @e3dc_call
+    def set_ep_reserve(self, reserve_w: int) -> None:
+        """Set emergency power reserve in watt-hours."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_TOTAL_EP_RESERVE_W, RscpType.Uint32, reserve_w),
+            keepAlive=True,
+        )
+
+    @e3dc_call
+    def get_regulator_mode(self) -> Any:
+        """Get the regulator mode."""
+        return self.e3dc.sendRequestTag(RscpTag.EMS_REQ_REGULATOR_MODE, keepAlive=True)
+
+    @e3dc_call
+    def set_regulator_mode(self, mode: int) -> None:
+        """Set the regulator mode."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_REGULATOR_MODE, RscpType.Uint32, mode),
+            keepAlive=True,
+        )
+
+    @e3dc_call
+    def get_generator_state(self) -> dict[str, Any]:
+        """Get generator state."""
+        state = self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_GENERATOR_STATE, keepAlive=True
+        )
+        return {"generator_state": state}
+
+    @e3dc_call
+    def get_peak_shaving_power(self) -> Any:
+        """Get peak shaving power limit."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_PEAK_SHAVING_POWER, keepAlive=True
+        )
+
+    @e3dc_call
+    def set_peak_shaving_power(self, power: int) -> None:
+        """Set peak shaving power limit."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_PEAK_SHAVING_POWER, RscpType.Uint32, power),
+            keepAlive=True,
+        )
+
+    @e3dc_call
+    def get_idle_periods_enable(self) -> Any:
+        """Get whether idle periods (quiet hours) are enabled."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_IDLE_PERIODS_ENABLE, keepAlive=True
+        )
+
+    @e3dc_call
+    def set_idle_periods_enable(self, enabled: bool) -> None:
+        """Enable or disable idle periods (quiet hours)."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_IDLE_PERIODS_ENABLE, RscpType.Bool, enabled),
+            keepAlive=True,
+        )
+
+    @e3dc_call
+    def set_emergency_power(self, enabled: bool) -> None:
+        """Enable or disable emergency power mode."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_EMERGENCY_POWER, RscpType.Bool, enabled),
+            keepAlive=True,
+        )
+
+    @e3dc_call
+    def get_ep_wallbox_allow(self) -> Any:
+        """Get whether wallbox is allowed during emergency power."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_EP_WALLBOX_ALLOW, keepAlive=True
+        )
+
+    @e3dc_call
+    def set_ep_wallbox_allow(self, allow: bool) -> None:
+        """Set whether wallbox is allowed during emergency power."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_EP_WALLBOX_ALLOW, RscpType.Bool, allow),
+            keepAlive=True,
+        )
+
+    @e3dc_call
+    def get_used_charge_discharge_limits(self) -> dict[str, Any]:
+        """Get used charge and discharge limits."""
+        return {
+            "used_charge_limit": self.e3dc.sendRequestTag(
+                RscpTag.EMS_REQ_USED_CHARGE_LIMIT, keepAlive=True
+            ),
+            "used_discharge_limit": self.e3dc.sendRequestTag(
+                RscpTag.EMS_REQ_USED_DISCHARGE_LIMIT, keepAlive=True
+            ),
+            "bat_charge_limit": self.e3dc.sendRequestTag(
+                RscpTag.EMS_REQ_BAT_CHARGE_LIMIT, keepAlive=True
+            ),
+            "bat_discharge_limit": self.e3dc.sendRequestTag(
+                RscpTag.EMS_REQ_BAT_DISCHARGE_LIMIT, keepAlive=True
+            ),
+        }
+
+    @e3dc_call
+    def get_max_fuse_power(self) -> Any:
+        """Get maximum fuse power setting."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_MAX_FUSE_POWER, keepAlive=True
+        )
+
+    @e3dc_call
+    def set_max_fuse_power(self, power: int) -> None:
+        """Set maximum fuse power setting."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_MAX_FUSE_POWER, RscpType.Uint32, power),
+            keepAlive=True,
+        )
+
+    @e3dc_call
+    def get_emergency_power_overload_status(self) -> Any:
+        """Get emergency power overload status."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_EMERGENCY_POWER_OVERLOAD_STATUS, keepAlive=True
+        )
+
+    @e3dc_call
+    def system_reboot(self) -> bool:
+        """Request system reboot."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.SYS_REQ_SYSTEM_REBOOT, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+        return True
+
+    @e3dc_call
+    def set_balanced_phases(self, enabled: bool) -> None:
+        """Enable or disable balanced phases."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_BALANCED_PHASES, RscpType.Bool, enabled),
+            keepAlive=True,
+        )
+
+    @e3dc_call
+    def get_wallbox_energy_solar(self, wallbox_index: int) -> Any:
+        """Get wallbox total solar energy used."""
+        return self.e3dc.sendRequestTag(RscpTag.WB_REQ_ENERGY_SOLAR, keepAlive=True)

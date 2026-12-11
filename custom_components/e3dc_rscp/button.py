@@ -31,7 +31,33 @@ class E3DCButtonEntityDescription(ButtonEntityDescription):
     ) = None
 
 
-BUTTONS: Final[tuple[E3DCButtonEntityDescription, ...]] = ()  # None yet
+BUTTONS: Final[tuple[E3DCButtonEntityDescription, ...]] = (
+    E3DCButtonEntityDescription(
+        key="start-emergency-power-test",
+        translation_key="start-emergency-power-test",
+        icon="mdi:home-lightning-bolt",
+        async_press_action=lambda coordinator: (
+            coordinator.async_start_emergency_power_test()
+        ),
+    ),
+    E3DCButtonEntityDescription(
+        key="confirm-errors",
+        translation_key="confirm-errors",
+        icon="mdi:check-circle",
+        async_press_action=lambda coordinator: (
+            coordinator.async_confirm_errors()
+        ),
+    ),
+    E3DCButtonEntityDescription(
+        key="system-reboot",
+        translation_key="system-reboot",
+        icon="mdi:restart",
+        entity_registry_enabled_default=False,
+        async_press_action=lambda coordinator: (
+            coordinator.async_system_reboot()
+        ),
+    ),
+)
 
 
 async def async_setup_entry(
@@ -88,6 +114,23 @@ async def async_setup_entry(
             E3DCButton(
                 coordinator,
                 wallbox_toggle_wallbox_charging_description,
+                unique_id,
+                device_info,
+            )
+        )
+
+        wallbox_abort_charging_description = E3DCButtonEntityDescription(
+            key=f"{wallbox_key}-abort-charging",
+            translation_key="wallbox-abort-charging",
+            icon="mdi:stop-circle",
+            async_press_action=lambda coordinator, index=wallbox["index"]: (
+                coordinator.async_abort_wallbox_charging(index)
+            ),
+        )
+        entities.append(
+            E3DCButton(
+                coordinator,
+                wallbox_abort_charging_description,
                 unique_id,
                 device_info,
             )
