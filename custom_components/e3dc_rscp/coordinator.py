@@ -2,6 +2,7 @@
 
 from datetime import timedelta, datetime
 import logging
+import math
 from time import time
 from typing import Any, Final, TypedDict, cast
 import pytz
@@ -87,6 +88,35 @@ _EMERGENCY_POWER_STATUS_MAP: Final[dict[int, str]] = {
 }
 
 
+def _capability_value_valid(value: Any) -> bool:
+    """Return True if a capability probe returned a usable value.
+
+    The E3DC answers unsupported tags either with an error (handled by the
+    caller) or with a placeholder value such as a subnormal float
+    (e.g. ``2.8e-43``). Those placeholders are treated as "not supported".
+    """
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, (int, float)):
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return False
+        if not math.isfinite(number):
+            return False
+        # Reject subnormal/uninitialised floats.
+        if number != 0.0 and abs(number) < 1e-6:
+            return False
+        return True
+    if isinstance(value, dict):
+        return True
+    if isinstance(value, str):
+        return bool(value.strip())
+    return True
+
+
 class E3DCWallbox(TypedDict):
     """E3DC Wallbox, keeps general information, attributes and identity data for an individual wallbox."""
 
@@ -117,6 +147,11 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._pvi_temperature_count: int = 0
         self._isFarmController: bool = config_entry.data.get("farmcontroller", False)
         self._hub_device_id: str | None = None
+        # Capability flags detected once at connect time. Used to only create
+        # entities the device actually supports and to skip unsupported RSCP
+        # calls during polling (avoids retry timeouts on models that don't
+        # implement a given tag).
+        self._capabilities: dict[str, bool] = {}
 
         # Initialize battery manager
         self.battery_manager = E3DCBatteryManager(
@@ -197,6 +232,54 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
         await self._load_timezone_settings()
+
+        await self._async_detect_capabilities()
+
+    async def _async_detect_capabilities(self) -> None:
+        """Detect which optional RSCP features the device supports.
+
+        Runs once at connect time. Each probe is a single, cheap request; a
+        failing tag (unsupported on this model) marks the capability as False
+        so polling skips it and no entities are created for it.
+        """
+        self._capabilities = {}
+
+        def probe(name: str, func) -> None:
+            try:
+                result = func()
+                self._capabilities[name] = _capability_value_valid(result)
+            except HomeAssistantError as ex:
+                _LOGGER.debug("Capability '%s' not supported: %s", name, ex)
+                self._capabilities[name] = False
+            except Exception as ex:  # noqa: BLE001 - never fail setup on a probe
+                _LOGGER.debug("Capability probe '%s' failed: %s", name, ex)
+                self._capabilities[name] = False
+
+        # DC/DC converter present (state string available)
+        def _dcdc():
+            data = self.proxy.get_dcdc_data(0)
+            return data.get("state")
+
+        probe("dcdc", _dcdc)
+        probe("regulator", self.proxy.get_supported_regulator_modes)
+        probe("generator", self.proxy.get_generator_state)
+        probe("peak_shaving", self.proxy.get_peak_shaving_power)
+        probe("ep_reserve", self.proxy.get_ep_reserve)
+        probe("ep_delay", self.proxy.get_ep_delay)
+        probe("max_fuse_power", self.proxy.get_max_fuse_power)
+        probe("connected_power", self.proxy.get_connected_power)
+        probe("ep_wallbox", self.proxy.get_ep_wallbox_allow)
+
+        _LOGGER.debug("Detected capabilities: %s", self._capabilities)
+
+    def has_capability(self, name: str) -> bool:
+        """Return True if the device supports the given optional feature."""
+        return bool(self._capabilities.get(name, False))
+
+    @property
+    def capabilities(self) -> dict[str, bool]:
+        """Return the detected capability flags."""
+        return self._capabilities
 
     async def async_identify_farm(self, hass: HomeAssistant) -> None:
         """Identify if device is part of a farm and initiate farm controller configuration if so."""
@@ -524,9 +607,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         _LOGGER.debug("Polling EMS extended settings")
         await self._load_and_process_ems_extended()
 
-        _LOGGER.debug("Polling PVI control data")
-        await self._load_and_process_pvi_controls()
-
         # Only poll power statstics once per minute. E3DC updates it only once per 15
         # minutes anyway, this should be a good compromise to get the metrics shortly
         # before the end of the day.
@@ -716,6 +796,8 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _load_and_process_dcdc_data(self) -> None:
         """Load and process DC-DC converter status data."""
+        if not self.has_capability("dcdc"):
+            return
         try:
             request_data: dict[str, Any] = await self.hass.async_add_executor_job(
                 self.proxy.get_dcdc_data
@@ -832,6 +914,8 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _load_and_process_generator_state(self) -> None:
         """Load generator state."""
+        if not self.has_capability("generator"):
+            return
         try:
             data = await self.hass.async_add_executor_job(
                 self.proxy.get_generator_state
@@ -844,64 +928,58 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _load_and_process_ems_extended(self) -> None:
         """Load EMS settings: EP reserve, peak shaving, regulator mode, EP delay, etc."""
-        try:
-            ep_reserve = await self.hass.async_add_executor_job(self.proxy.get_ep_reserve)
-            self._mydata["ems-ep-reserve"] = ep_reserve
-        except HomeAssistantError as ex:
-            _LOGGER.debug("Failed to load EP reserve: %s", ex)
-        try:
-            peak_power = await self.hass.async_add_executor_job(self.proxy.get_peak_shaving_power)
-            self._mydata["ems-peak-shaving-power"] = peak_power
-        except HomeAssistantError as ex:
-            _LOGGER.debug("Failed to load peak shaving power: %s", ex)
-        try:
-            reg_mode = await self.hass.async_add_executor_job(self.proxy.get_regulator_mode)
-            self._mydata["ems-regulator-mode"] = str(reg_mode) if reg_mode is not None else None
-        except HomeAssistantError as ex:
-            _LOGGER.debug("Failed to load regulator mode: %s", ex)
-        try:
-            reg_strategy = await self.hass.async_add_executor_job(self.proxy.get_regulator_strategy)
-            self._mydata["ems-regulator-strategy"] = str(reg_strategy) if reg_strategy is not None else None
-        except HomeAssistantError as ex:
-            _LOGGER.debug("Failed to load regulator strategy: %s", ex)
-        try:
-            gen_mode = await self.hass.async_add_executor_job(self.proxy.get_generator_mode)
-            self._mydata["ems-generator-mode"] = str(gen_mode) if gen_mode is not None else None
-        except HomeAssistantError as ex:
-            _LOGGER.debug("Failed to load generator mode: %s", ex)
-        try:
-            ep_delay = await self.hass.async_add_executor_job(self.proxy.get_ep_delay)
-            self._mydata["ems-ep-delay"] = ep_delay
-        except HomeAssistantError as ex:
-            _LOGGER.debug("Failed to load EP delay: %s", ex)
-        try:
-            max_fuse = await self.hass.async_add_executor_job(self.proxy.get_max_fuse_power)
-            self._mydata["ems-max-fuse-power"] = max_fuse
-        except HomeAssistantError as ex:
-            _LOGGER.debug("Failed to load max fuse power: %s", ex)
-        try:
-            connected = await self.hass.async_add_executor_job(self.proxy.get_connected_power)
-            self._mydata["ems-connected-power"] = connected
-        except HomeAssistantError as ex:
-            _LOGGER.debug("Failed to load connected power: %s", ex)
+        if self.has_capability("ep_reserve"):
+            try:
+                ep_reserve = await self.hass.async_add_executor_job(self.proxy.get_ep_reserve)
+                self._mydata["ems-ep-reserve"] = ep_reserve
+            except HomeAssistantError as ex:
+                _LOGGER.debug("Failed to load EP reserve: %s", ex)
+        if self.has_capability("peak_shaving"):
+            try:
+                peak_power = await self.hass.async_add_executor_job(self.proxy.get_peak_shaving_power)
+                self._mydata["ems-peak-shaving-power"] = peak_power
+            except HomeAssistantError as ex:
+                _LOGGER.debug("Failed to load peak shaving power: %s", ex)
+        if self.has_capability("regulator"):
+            try:
+                reg_mode = await self.hass.async_add_executor_job(self.proxy.get_regulator_mode)
+                self._mydata["ems-regulator-mode"] = str(reg_mode) if reg_mode is not None else None
+            except HomeAssistantError as ex:
+                _LOGGER.debug("Failed to load regulator mode: %s", ex)
+            try:
+                reg_strategy = await self.hass.async_add_executor_job(self.proxy.get_regulator_strategy)
+                self._mydata["ems-regulator-strategy"] = str(reg_strategy) if reg_strategy is not None else None
+            except HomeAssistantError as ex:
+                _LOGGER.debug("Failed to load regulator strategy: %s", ex)
+        if self.has_capability("generator"):
+            try:
+                gen_mode = await self.hass.async_add_executor_job(self.proxy.get_generator_mode)
+                self._mydata["ems-generator-mode"] = str(gen_mode) if gen_mode is not None else None
+            except HomeAssistantError as ex:
+                _LOGGER.debug("Failed to load generator mode: %s", ex)
+        if self.has_capability("ep_delay"):
+            try:
+                ep_delay = await self.hass.async_add_executor_job(self.proxy.get_ep_delay)
+                self._mydata["ems-ep-delay"] = ep_delay
+            except HomeAssistantError as ex:
+                _LOGGER.debug("Failed to load EP delay: %s", ex)
+        if self.has_capability("max_fuse_power"):
+            try:
+                max_fuse = await self.hass.async_add_executor_job(self.proxy.get_max_fuse_power)
+                self._mydata["ems-max-fuse-power"] = max_fuse
+            except HomeAssistantError as ex:
+                _LOGGER.debug("Failed to load max fuse power: %s", ex)
+        if self.has_capability("connected_power"):
+            try:
+                connected = await self.hass.async_add_executor_job(self.proxy.get_connected_power)
+                self._mydata["ems-connected-power"] = connected
+            except HomeAssistantError as ex:
+                _LOGGER.debug("Failed to load connected power: %s", ex)
         try:
             ep_overload = await self.hass.async_add_executor_job(self.proxy.get_emergency_power_overload_status)
             self._mydata["ems-ep-overload"] = bool(ep_overload) if ep_overload is not None else None
         except HomeAssistantError as ex:
             _LOGGER.debug("Failed to load EP overload status: %s", ex)
-
-    async def _load_and_process_pvi_controls(self) -> None:
-        """Load PVI control states."""
-        if self._isFarmController:
-            return
-        for wallbox in self.wallboxes:
-            try:
-                wb_mode = await self.hass.async_add_executor_job(
-                    self.proxy.get_wallbox_mode, wallbox["index"]
-                )
-                self._mydata[f"{wallbox['key']}-wallbox-mode"] = str(wb_mode) if wb_mode is not None else None
-            except HomeAssistantError as ex:
-                _LOGGER.debug("Failed to load wallbox mode for %s: %s", wallbox["index"], ex)
 
     async def _load_and_process_emergency_power_status(self) -> None:
         """Load and process detailed EMS emergency power status."""
@@ -1561,18 +1639,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return True
         except HomeAssistantError as ex:
             _LOGGER.error("Failed to set generator mode: %s", ex)
-            return False
-
-    async def async_set_wallbox_mode(self, mode: int, wallbox_index: int) -> bool:
-        """Set the wallbox mode."""
-        try:
-            await self.hass.async_add_executor_job(self.proxy.set_wallbox_mode, mode, wallbox_index)
-            for wb in self._wallboxes:
-                if wb["index"] == wallbox_index:
-                    self._mydata[f"{wb['key']}-wallbox-mode"] = str(mode)
-            return True
-        except HomeAssistantError as ex:
-            _LOGGER.error("Failed to set wallbox mode: %s", ex)
             return False
 
     # ── Extended controls ───────────────────────────────────────────

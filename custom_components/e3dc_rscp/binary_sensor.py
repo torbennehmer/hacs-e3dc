@@ -242,6 +242,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
     E3DCBinarySensorEntityDescription(
         key="sys-server-online",
         translation_key="sys-server-online",
+        entity_registry_enabled_default=False,
         device_class=BinarySensorDeviceClass.CONNECTIVITY,
         on_icon="mdi:server",
         off_icon="mdi:server-off",
@@ -250,6 +251,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
     E3DCBinarySensorEntityDescription(
         key="sys-system-rebooting",
         translation_key="sys-system-rebooting",
+        entity_registry_enabled_default=False,
         device_class=BinarySensorDeviceClass.RUNNING,
         on_icon="mdi:restart-alert",
         off_icon="mdi:restart",
@@ -277,6 +279,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
     E3DCBinarySensorEntityDescription(
         key="ems-ep-overload",
         translation_key="ems-ep-overload",
+        entity_registry_enabled_default=False,
         device_class=BinarySensorDeviceClass.PROBLEM,
         on_icon="mdi:alert-circle",
         off_icon="mdi:check-circle",
@@ -294,6 +297,9 @@ async def async_setup_entry(
     entities: list[E3DCBinarySensor] = [
         E3DCBinarySensor(coordinator, description, entry.unique_id)
         for description in SENSOR_DESCRIPTIONS
+        # Only create the generator binary sensor when the device has one.
+        if description.key != "ems-generator-state"
+        or coordinator.has_capability("generator")
     ]
 
     for wallbox in coordinator.wallboxes:
