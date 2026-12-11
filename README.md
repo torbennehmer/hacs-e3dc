@@ -304,6 +304,54 @@ temperature readings.
 | Temperature 1 | sensor | °C | First temperature sensor (disabled by default) |
 | Temperature 2 | sensor | °C | Second temperature sensor (disabled by default) |
 
+### EMS Configuration & Limits
+
+Energy Management System configuration values and safety limits.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Emergency power reserve | sensor | Wh | Minimum battery charge reserved for backup power |
+| Peak shaving power | sensor | W | Peak shaving power limit |
+| Maximum fuse power | sensor | W | Maximum fuse power setting |
+| Connected power | sensor | W | Connected power setting |
+| Emergency power delay | sensor | s | Delay before emergency power activates |
+
+### Configuration Controls
+
+These entities allow changing system parameters. All are in the CONFIG
+entity category.
+
+**Numbers (set power/energy limits):**
+
+| Entity | Range | Unit | Description |
+|--------|-------|------|-------------|
+| Emergency power reserve | 0–20000 | Wh | Battery charge reserved for backup |
+| Peak shaving power limit | 0–30000 | W | Maximum grid draw limit |
+| Maximum fuse power | 0–100000 | W | Fuse power limit |
+| Connected power | 0–100000 | W | Connected power setting |
+| Emergency power delay | 0–3600 | s | Backup power activation delay |
+| Inverter power limit | 0–20000 | W | PV inverter power cap |
+
+**Switches (enable/disable features):**
+
+| Switch | Description |
+|--------|-------------|
+| Wallbox during emergency power | Allow wallbox charging during backup power |
+| Balanced phases | Phase balancing on/off |
+| Error buzzer | Audible error alarm on/off |
+| Inverter silent mode | Suppress inverter relay clicking |
+| Battery training mode | Battery calibration/training mode |
+| Auto phase switch | Automatic 1/3-phase wallbox switching (per wallbox) |
+
+**Selects (choose operating modes):**
+
+| Select | Options | Description |
+|--------|---------|-------------|
+| Regulator mode | device-specific | EMS regulator operating mode |
+| Regulator strategy | device-specific | EMS regulation strategy |
+| Generator mode | device-specific | Backup generator mode |
+| Wallbox mode | device-specific | Wallbox charging strategy (per wallbox) |
+
 ### System Controls (Buttons)
 
 Buttons that trigger one-shot system commands. Use with caution.
@@ -313,7 +361,12 @@ Buttons that trigger one-shot system commands. Use with caution.
 | Start emergency power test | Triggers a controlled off-grid test of the backup power system |
 | Confirm errors | Acknowledges all currently pending system errors |
 | System reboot | Restarts the E3DC unit (**disabled by default**, requires user activation) |
+| Restart application | Reloads application without OS reboot (**disabled by default**) |
 | Abort charging | Stops an active wallbox charging session (per wallbox) |
+| Charge until full | Forces wallbox to full charge (**disabled by default**, per wallbox) |
+| Inverter self-test | Runs PV inverter diagnostic (**disabled by default**) |
+| Discharge battery until empty | Forces complete battery discharge (**disabled by default**) |
+| DC/DC converter to idle | Puts DC-DC converter in idle state (**disabled by default**) |
 
 ## Actions
 

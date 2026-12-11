@@ -57,6 +57,42 @@ BUTTONS: Final[tuple[E3DCButtonEntityDescription, ...]] = (
             coordinator.async_system_reboot()
         ),
     ),
+    E3DCButtonEntityDescription(
+        key="pvi-self-test",
+        translation_key="pvi-self-test",
+        icon="mdi:wrench",
+        entity_registry_enabled_default=False,
+        async_press_action=lambda coordinator: (
+            coordinator.async_pvi_self_test()
+        ),
+    ),
+    E3DCButtonEntityDescription(
+        key="discharge-until-empty",
+        translation_key="discharge-until-empty",
+        icon="mdi:battery-minus",
+        entity_registry_enabled_default=False,
+        async_press_action=lambda coordinator: (
+            coordinator.async_discharge_until_empty()
+        ),
+    ),
+    E3DCButtonEntityDescription(
+        key="restart-application",
+        translation_key="restart-application",
+        icon="mdi:reload",
+        entity_registry_enabled_default=False,
+        async_press_action=lambda coordinator: (
+            coordinator.async_restart_application()
+        ),
+    ),
+    E3DCButtonEntityDescription(
+        key="dcdc-idle",
+        translation_key="dcdc-idle",
+        icon="mdi:current-dc",
+        entity_registry_enabled_default=False,
+        async_press_action=lambda coordinator: (
+            coordinator.async_set_dcdc_idle()
+        ),
+    ),
 )
 
 
@@ -131,6 +167,24 @@ async def async_setup_entry(
             E3DCButton(
                 coordinator,
                 wallbox_abort_charging_description,
+                unique_id,
+                device_info,
+            )
+        )
+
+        wallbox_charge_full_description = E3DCButtonEntityDescription(
+            key=f"{wallbox_key}-charge-full",
+            translation_key="wallbox-charge-full",
+            icon="mdi:battery-charging-100",
+            entity_registry_enabled_default=False,
+            async_press_action=lambda coordinator, index=wallbox["index"]: (
+                coordinator.async_wallbox_charge_full(index)
+            ),
+        )
+        entities.append(
+            E3DCButton(
+                coordinator,
+                wallbox_charge_full_description,
                 unique_id,
                 device_info,
             )
