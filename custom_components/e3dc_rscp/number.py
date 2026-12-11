@@ -60,6 +60,84 @@ async def async_setup_entry(
                 coordinator.async_set_battery_wallbox_discharge_limit(int(value))
             ),
         ),
+        E3DCNumberEntityDescription(
+            key="ems-ep-reserve",
+            translation_key="ems-ep-reserve",
+            icon="mdi:battery-lock",
+            native_min_value=0,
+            native_max_value=20000,
+            native_step=100,
+            entity_category=EntityCategory.CONFIG,
+            native_unit_of_measurement="Wh",
+            async_set_native_value_action=lambda coordinator, value: (
+                coordinator.async_set_ep_reserve(int(value))
+            ),
+        ),
+        E3DCNumberEntityDescription(
+            key="ems-peak-shaving-power",
+            translation_key="ems-peak-shaving-power",
+            icon="mdi:chart-bell-curve",
+            native_min_value=0,
+            native_max_value=30000,
+            native_step=100,
+            entity_category=EntityCategory.CONFIG,
+            native_unit_of_measurement="W",
+            async_set_native_value_action=lambda coordinator, value: (
+                coordinator.async_set_peak_shaving_power(int(value))
+            ),
+        ),
+        E3DCNumberEntityDescription(
+            key="ems-max-fuse-power",
+            translation_key="ems-max-fuse-power",
+            icon="mdi:fuse",
+            native_min_value=0,
+            native_max_value=100000,
+            native_step=100,
+            entity_category=EntityCategory.CONFIG,
+            native_unit_of_measurement="W",
+            async_set_native_value_action=lambda coordinator, value: (
+                coordinator.async_set_max_fuse_power(int(value))
+            ),
+        ),
+        E3DCNumberEntityDescription(
+            key="ems-connected-power",
+            translation_key="ems-connected-power",
+            icon="mdi:power-plug",
+            native_min_value=0,
+            native_max_value=100000,
+            native_step=100,
+            entity_category=EntityCategory.CONFIG,
+            native_unit_of_measurement="W",
+            async_set_native_value_action=lambda coordinator, value: (
+                coordinator.async_set_connected_power(int(value))
+            ),
+        ),
+        E3DCNumberEntityDescription(
+            key="ems-ep-delay",
+            translation_key="ems-ep-delay",
+            icon="mdi:timer-outline",
+            native_min_value=0,
+            native_max_value=3600,
+            native_step=1,
+            entity_category=EntityCategory.CONFIG,
+            native_unit_of_measurement="s",
+            async_set_native_value_action=lambda coordinator, value: (
+                coordinator.async_set_ep_delay(int(value))
+            ),
+        ),
+        E3DCNumberEntityDescription(
+            key="pvi-derate-to-power",
+            translation_key="pvi-derate-to-power",
+            icon="mdi:solar-power",
+            native_min_value=0,
+            native_max_value=20000,
+            native_step=100,
+            entity_category=EntityCategory.CONFIG,
+            native_unit_of_measurement="W",
+            async_set_native_value_action=lambda coordinator, value: (
+                coordinator.async_set_pvi_derate_to_power(int(value))
+            ),
+        ),
         # Wallbox-specific numbers are still added per wallbox below
     )
 

@@ -116,6 +116,81 @@ SWITCHES: Final[tuple[E3DCSwitchEntityDescription, ...]] = (
             coordinator.async_set_wallbox_enforce_power_assignment(False)
         ),
     ),
+    # ── System config switches ─────────────────────────────────────────
+    E3DCSwitchEntityDescription(
+        key="ems-ep-wallbox-allow",
+        translation_key="ems-ep-wallbox-allow",
+        on_icon="mdi:ev-station",
+        off_icon="mdi:ev-station-off",
+        device_class=SwitchDeviceClass.SWITCH,
+        entity_category=EntityCategory.CONFIG,
+        enabling_depends_on_wallbox=True,
+        async_turn_on_action=lambda coordinator: (
+            coordinator.async_set_ep_wallbox_allow(True)
+        ),
+        async_turn_off_action=lambda coordinator: (
+            coordinator.async_set_ep_wallbox_allow(False)
+        ),
+    ),
+    E3DCSwitchEntityDescription(
+        key="ems-balanced-phases",
+        translation_key="ems-balanced-phases",
+        on_icon="mdi:scale-balance",
+        off_icon="mdi:scale-unbalanced",
+        device_class=SwitchDeviceClass.SWITCH,
+        entity_category=EntityCategory.CONFIG,
+        async_turn_on_action=lambda coordinator: (
+            coordinator.async_set_balanced_phases(True)
+        ),
+        async_turn_off_action=lambda coordinator: (
+            coordinator.async_set_balanced_phases(False)
+        ),
+    ),
+    E3DCSwitchEntityDescription(
+        key="ems-error-buzzer",
+        translation_key="ems-error-buzzer",
+        on_icon="mdi:volume-high",
+        off_icon="mdi:volume-off",
+        device_class=SwitchDeviceClass.SWITCH,
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+        async_turn_on_action=lambda coordinator: (
+            coordinator.async_set_error_buzzer(True)
+        ),
+        async_turn_off_action=lambda coordinator: (
+            coordinator.async_set_error_buzzer(False)
+        ),
+    ),
+    E3DCSwitchEntityDescription(
+        key="pvi-device-silence",
+        translation_key="pvi-device-silence",
+        on_icon="mdi:volume-off",
+        off_icon="mdi:volume-high",
+        device_class=SwitchDeviceClass.SWITCH,
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+        async_turn_on_action=lambda coordinator: (
+            coordinator.async_set_pvi_device_silence(True)
+        ),
+        async_turn_off_action=lambda coordinator: (
+            coordinator.async_set_pvi_device_silence(False)
+        ),
+    ),
+    E3DCSwitchEntityDescription(
+        key="bat-training-mode",
+        translation_key="bat-training-mode",
+        on_icon="mdi:account-school",
+        off_icon="mdi:account-school-outline",
+        device_class=SwitchDeviceClass.SWITCH,
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+        async_turn_on_action=lambda coordinator: (
+            coordinator.async_set_battery_training_mode(True)
+        ),
+        async_turn_off_action=lambda coordinator: (
+            coordinator.async_set_battery_training_mode(False)
+        ),
+    ),
 )
 
 
@@ -186,6 +261,32 @@ async def async_setup_entry(
             E3DCSwitch(
                 coordinator,
                 wallbox_schuko_description,
+                unique_id,
+                wallbox["deviceInfo"],
+            )
+        )
+
+        # Wallbox auto phase switch
+        wallbox_auto_phase_description = E3DCSwitchEntityDescription(
+            key=f"{wallbox_key}-auto-phase-switch",
+            translation_key="wallbox-auto-phase-switch",
+            name="Auto Phase Switch",
+            on_icon="mdi:swap-horizontal-bold",
+            off_icon="mdi:swap-horizontal",
+            device_class=SwitchDeviceClass.SWITCH,
+            entity_category=EntityCategory.CONFIG,
+            entity_registry_enabled_default=False,
+            async_turn_on_action=lambda coordinator, index=wallbox["index"]: (
+                coordinator.async_set_wallbox_auto_phase_switch(True, index)
+            ),
+            async_turn_off_action=lambda coordinator, index=wallbox["index"]: (
+                coordinator.async_set_wallbox_auto_phase_switch(False, index)
+            ),
+        )
+        entities.append(
+            E3DCSwitch(
+                coordinator,
+                wallbox_auto_phase_description,
                 unique_id,
                 wallbox["deviceInfo"],
             )

@@ -521,6 +521,12 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         _LOGGER.debug("Polling generator state")
         await self._load_and_process_generator_state()
 
+        _LOGGER.debug("Polling EMS extended settings")
+        await self._load_and_process_ems_extended()
+
+        _LOGGER.debug("Polling PVI control data")
+        await self._load_and_process_pvi_controls()
+
         # Only poll power statstics once per minute. E3DC updates it only once per 15
         # minutes anyway, this should be a good compromise to get the metrics shortly
         # before the end of the day.
@@ -835,6 +841,67 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
 
         self._mydata["ems-generator-state"] = bool(data.get("generator_state"))
+
+    async def _load_and_process_ems_extended(self) -> None:
+        """Load EMS settings: EP reserve, peak shaving, regulator mode, EP delay, etc."""
+        try:
+            ep_reserve = await self.hass.async_add_executor_job(self.proxy.get_ep_reserve)
+            self._mydata["ems-ep-reserve"] = ep_reserve
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Failed to load EP reserve: %s", ex)
+        try:
+            peak_power = await self.hass.async_add_executor_job(self.proxy.get_peak_shaving_power)
+            self._mydata["ems-peak-shaving-power"] = peak_power
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Failed to load peak shaving power: %s", ex)
+        try:
+            reg_mode = await self.hass.async_add_executor_job(self.proxy.get_regulator_mode)
+            self._mydata["ems-regulator-mode"] = str(reg_mode) if reg_mode is not None else None
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Failed to load regulator mode: %s", ex)
+        try:
+            reg_strategy = await self.hass.async_add_executor_job(self.proxy.get_regulator_strategy)
+            self._mydata["ems-regulator-strategy"] = str(reg_strategy) if reg_strategy is not None else None
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Failed to load regulator strategy: %s", ex)
+        try:
+            gen_mode = await self.hass.async_add_executor_job(self.proxy.get_generator_mode)
+            self._mydata["ems-generator-mode"] = str(gen_mode) if gen_mode is not None else None
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Failed to load generator mode: %s", ex)
+        try:
+            ep_delay = await self.hass.async_add_executor_job(self.proxy.get_ep_delay)
+            self._mydata["ems-ep-delay"] = ep_delay
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Failed to load EP delay: %s", ex)
+        try:
+            max_fuse = await self.hass.async_add_executor_job(self.proxy.get_max_fuse_power)
+            self._mydata["ems-max-fuse-power"] = max_fuse
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Failed to load max fuse power: %s", ex)
+        try:
+            connected = await self.hass.async_add_executor_job(self.proxy.get_connected_power)
+            self._mydata["ems-connected-power"] = connected
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Failed to load connected power: %s", ex)
+        try:
+            ep_overload = await self.hass.async_add_executor_job(self.proxy.get_emergency_power_overload_status)
+            self._mydata["ems-ep-overload"] = bool(ep_overload) if ep_overload is not None else None
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Failed to load EP overload status: %s", ex)
+
+    async def _load_and_process_pvi_controls(self) -> None:
+        """Load PVI control states."""
+        if self._isFarmController:
+            return
+        for wallbox in self.wallboxes:
+            try:
+                wb_mode = await self.hass.async_add_executor_job(
+                    self.proxy.get_wallbox_mode, wallbox["index"]
+                )
+                self._mydata[f"{wallbox['key']}-wallbox-mode"] = str(wb_mode) if wb_mode is not None else None
+            except HomeAssistantError as ex:
+                _LOGGER.debug("Failed to load wallbox mode for %s: %s", wallbox["index"], ex)
 
     async def _load_and_process_emergency_power_status(self) -> None:
         """Load and process detailed EMS emergency power status."""
@@ -1462,6 +1529,221 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return True
         except HomeAssistantError as ex:
             _LOGGER.error("Failed to set EP wallbox allow: %s", ex)
+            return False
+
+    # ── Select controls ────────────────────────────────────────────
+
+    async def async_set_regulator_mode(self, mode: int) -> bool:
+        """Set the regulator mode."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_regulator_mode, mode)
+            self._mydata["ems-regulator-mode"] = str(mode)
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set regulator mode: %s", ex)
+            return False
+
+    async def async_set_regulator_strategy(self, strategy: int) -> bool:
+        """Set the regulator strategy."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_regulator_strategy, strategy)
+            self._mydata["ems-regulator-strategy"] = str(strategy)
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set regulator strategy: %s", ex)
+            return False
+
+    async def async_set_generator_mode(self, mode: int) -> bool:
+        """Set the generator mode."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_generator_mode, mode)
+            self._mydata["ems-generator-mode"] = str(mode)
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set generator mode: %s", ex)
+            return False
+
+    async def async_set_wallbox_mode(self, mode: int, wallbox_index: int) -> bool:
+        """Set the wallbox mode."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_wallbox_mode, mode, wallbox_index)
+            for wb in self._wallboxes:
+                if wb["index"] == wallbox_index:
+                    self._mydata[f"{wb['key']}-wallbox-mode"] = str(mode)
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set wallbox mode: %s", ex)
+            return False
+
+    # ── Extended controls ───────────────────────────────────────────
+
+    async def async_set_balanced_phases(self, enabled: bool) -> bool:
+        """Enable or disable balanced phases."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_balanced_phases, enabled)
+            self._mydata["ems-balanced-phases"] = enabled
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set balanced phases: %s", ex)
+            return False
+
+    async def async_set_error_buzzer(self, enabled: bool) -> bool:
+        """Enable or disable the error buzzer."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_error_buzzer_enabled, enabled)
+            self._mydata["ems-error-buzzer"] = enabled
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set error buzzer: %s", ex)
+            return False
+
+    async def async_set_pvi_device_silence(self, silent: bool) -> bool:
+        """Enable or disable PVI device silence."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_pvi_device_silence, silent)
+            self._mydata["pvi-device-silence"] = silent
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set PVI device silence: %s", ex)
+            return False
+
+    async def async_set_battery_training_mode(self, enabled: bool) -> bool:
+        """Enable or disable battery training mode."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_battery_training_mode, enabled)
+            self._mydata["bat-training-mode"] = enabled
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set battery training mode: %s", ex)
+            return False
+
+    async def async_set_dcdc_idle(self) -> bool:
+        """Set the DC-DC converter to idle."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_dcdc_idle)
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set DCDC to idle: %s", ex)
+            return False
+
+    async def async_set_wallbox_auto_phase_switch(self, enabled: bool, wallbox_index: int) -> bool:
+        """Enable or disable auto phase switching for wallbox."""
+        try:
+            await self.hass.async_add_executor_job(
+                self.proxy.set_wallbox_auto_phase_switch, enabled, wallbox_index
+            )
+            for wb in self._wallboxes:
+                if wb["index"] == wallbox_index:
+                    self._mydata[f"{wb['key']}-auto-phase-switch"] = enabled
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set wallbox auto phase switch: %s", ex)
+            return False
+
+    async def async_wallbox_charge_full(self, wallbox_index: int) -> bool:
+        """Force wallbox to charge until full."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_wallbox_charge_full, wallbox_index)
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set wallbox charge full: %s", ex)
+            return False
+
+    async def async_pvi_self_test(self) -> bool:
+        """Start PVI self test."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.pvi_self_test)
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to start PVI self-test: %s", ex)
+            return False
+
+    async def async_discharge_until_empty(self) -> bool:
+        """Force battery discharge until empty."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.discharge_until_empty)
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to start discharge until empty: %s", ex)
+            return False
+
+    async def async_restart_application(self) -> bool:
+        """Restart the E3DC application."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.restart_application)
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to restart application: %s", ex)
+            return False
+
+    async def async_set_derate_percent(self, percent: float) -> bool:
+        """Set the overall derating percentage."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_derate_percent, percent)
+            self._mydata["ems-derate-percent"] = percent
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set derate percent: %s", ex)
+            return False
+
+    async def async_set_ep_delay(self, delay: int) -> bool:
+        """Set the emergency power delay."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_ep_delay, delay)
+            self._mydata["ems-ep-delay"] = delay
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set EP delay: %s", ex)
+            return False
+
+    async def async_set_pvi_derate_to_power(self, power: int) -> bool:
+        """Derate the PVI to a specific power limit."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_pvi_derate_to_power, power)
+            self._mydata["pvi-derate-to-power"] = power
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to derate PVI: %s", ex)
+            return False
+
+    async def async_set_ep_reserve(self, reserve_w: int) -> bool:
+        """Set the emergency power reserve."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_ep_reserve, reserve_w)
+            self._mydata["ems-ep-reserve"] = reserve_w
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set EP reserve: %s", ex)
+            return False
+
+    async def async_set_peak_shaving_power(self, power: int) -> bool:
+        """Set peak shaving power."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_peak_shaving_power, power)
+            self._mydata["ems-peak-shaving-power"] = power
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set peak shaving power: %s", ex)
+            return False
+
+    async def async_set_max_fuse_power(self, power: int) -> bool:
+        """Set maximum fuse power."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_max_fuse_power, power)
+            self._mydata["ems-max-fuse-power"] = power
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set max fuse power: %s", ex)
+            return False
+
+    async def async_set_connected_power(self, power: int) -> bool:
+        """Set connected power."""
+        try:
+            await self.hass.async_add_executor_job(self.proxy.set_connected_power, power)
+            self._mydata["ems-connected-power"] = power
+            return True
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to set connected power: %s", ex)
             return False
 
     def is_farm_controller(self) -> bool:

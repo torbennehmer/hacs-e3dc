@@ -273,6 +273,15 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
     ),
+    # ── EMS EP overload ────────────────────────────────────────────────
+    E3DCBinarySensorEntityDescription(
+        key="ems-ep-overload",
+        translation_key="ems-ep-overload",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        on_icon="mdi:alert-circle",
+        off_icon="mdi:check-circle",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
 )
 
 

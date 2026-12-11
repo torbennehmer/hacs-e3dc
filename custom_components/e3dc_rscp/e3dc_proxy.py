@@ -1366,3 +1366,361 @@ class E3DCProxy:
     def get_wallbox_energy_solar(self, wallbox_index: int) -> Any:
         """Get wallbox total solar energy used."""
         return self.e3dc.sendRequestTag(RscpTag.WB_REQ_ENERGY_SOLAR, keepAlive=True)
+
+    # ── Idle periods (quiet hours) ─────────────────────────────────────
+
+    @e3dc_call
+    def get_idle_periods(self) -> dict[str, Any]:
+        """Get idle periods (charge/discharge quiet hours)."""
+        periods = self.e3dc.get_idle_periods(keepAlive=True)
+        return {"idle_periods": periods}
+
+    @e3dc_call
+    def set_idle_periods(self, periods: list[dict[str, Any]]) -> bool:
+        """Set idle periods. Each period: {type, day, active, start_h, start_m, end_h, end_m}."""
+        self.e3dc.set_idle_periods(periods, keepAlive=True)
+        return True
+
+    # ── Wallbox mode ───────────────────────────────────────────────────
+
+    @e3dc_call
+    def get_wallbox_mode(self, wallbox_index: int) -> Any:
+        """Get the wallbox charging mode."""
+        req = self.e3dc.sendRequest(
+            (
+                "WB_REQ_DATA",
+                "Container",
+                [
+                    ("WB_INDEX", "UChar8", wallbox_index),
+                    ("WB_REQ_MODE", "None", None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        return rscpFindTagIndex(req, "WB_MODE")
+
+    @e3dc_call
+    def set_wallbox_mode(self, mode: int, wallbox_index: int) -> None:
+        """Set the wallbox charging mode."""
+        self.e3dc.sendRequest(
+            (
+                "WB_REQ_DATA",
+                "Container",
+                [
+                    ("WB_INDEX", "UChar8", wallbox_index),
+                    ("WB_REQ_SET_MODE", "UChar8", mode),
+                ],
+            ),
+            keepAlive=True,
+        )
+
+    # ── PVI set power/system mode ──────────────────────────────────────
+
+    @e3dc_call
+    def set_pvi_power_mode(self, mode: int) -> None:
+        """Set PVI power mode."""
+        self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.PVI_REQ_SET_POWER_MODE, RscpType.UChar8, mode),
+                ],
+            ),
+            keepAlive=True,
+        )
+
+    @e3dc_call
+    def set_pvi_system_mode(self, mode: int) -> None:
+        """Set PVI system mode."""
+        self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.PVI_REQ_SET_SYSTEM_MODE, RscpType.UChar8, mode),
+                ],
+            ),
+            keepAlive=True,
+        )
+
+    # ── Wallbox charge full / auto phase switch ────────────────────────
+
+    @e3dc_call
+    def set_wallbox_charge_full(self, wallbox_index: int) -> None:
+        """Force wallbox to charge until full."""
+        self.e3dc.sendRequest(
+            (
+                "WB_REQ_DATA",
+                "Container",
+                [
+                    ("WB_INDEX", "UChar8", wallbox_index),
+                    ("WB_REQ_SET_CHARGE_FULL", "None", None),
+                ],
+            ),
+            keepAlive=True,
+        )
+
+    @e3dc_call
+    def set_wallbox_auto_phase_switch(self, enabled: bool, wallbox_index: int) -> None:
+        """Enable or disable auto phase switching for wallbox."""
+        self.e3dc.sendRequest(
+            (
+                "WB_REQ_DATA",
+                "Container",
+                [
+                    ("WB_INDEX", "UChar8", wallbox_index),
+                    ("WB_REQ_SET_AUTO_PHASE_SWITCH_ENABLED", "Bool", enabled),
+                ],
+            ),
+            keepAlive=True,
+        )
+
+    # ── Generator mode ─────────────────────────────────────────────────
+
+    @e3dc_call
+    def get_generator_mode(self) -> Any:
+        """Get the generator mode."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_SET_GENERATOR_MODE, keepAlive=True
+        )
+
+    @e3dc_call
+    def set_generator_mode(self, mode: int) -> None:
+        """Set the generator mode."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_GENERATOR_MODE, RscpType.UInt32, mode),
+            keepAlive=True,
+        )
+
+    # ── Regulator strategy ─────────────────────────────────────────────
+
+    @e3dc_call
+    def get_regulator_strategy(self) -> Any:
+        """Get the regulator strategy."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_REGULATOR_STRATEGY, keepAlive=True
+        )
+
+    @e3dc_call
+    def set_regulator_strategy(self, strategy: int) -> None:
+        """Set the regulator strategy."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_REGULATOR_STRATEGY, RscpType.UInt32, strategy),
+            keepAlive=True,
+        )
+
+    # ── Peak shaving times ─────────────────────────────────────────────
+
+    @e3dc_call
+    def get_peak_shaving_times(self) -> Any:
+        """Get peak shaving time windows."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_PEAK_SHAVING_TIMES, keepAlive=True
+        )
+
+    @e3dc_call
+    def set_peak_shaving_times(self, times: Any) -> None:
+        """Set peak shaving time windows."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_PEAK_SHAVING_TIMES, RscpType.Container, times),
+            keepAlive=True,
+        )
+
+    # ── Derate percent ─────────────────────────────────────────────────
+
+    @e3dc_call
+    def set_derate_percent(self, percent: float) -> None:
+        """Set the overall derating percentage."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_DERATE_PERCENT, RscpType.Float32, percent),
+            keepAlive=True,
+        )
+
+    # ── Error buzzer ───────────────────────────────────────────────────
+
+    @e3dc_call
+    def set_error_buzzer_enabled(self, enabled: bool) -> None:
+        """Enable or disable the error buzzer."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_ERROR_BUZZER_ENABLED, RscpType.Bool, enabled),
+            keepAlive=True,
+        )
+
+    # ── EP delay ───────────────────────────────────────────────────────
+
+    @e3dc_call
+    def get_ep_delay(self) -> Any:
+        """Get the emergency power delay."""
+        return self.e3dc.sendRequestTag(RscpTag.EMS_REQ_EP_DELAY, keepAlive=True)
+
+    @e3dc_call
+    def set_ep_delay(self, delay: int) -> None:
+        """Set the emergency power delay."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_EP_DELAY, RscpType.UInt32, delay),
+            keepAlive=True,
+        )
+
+    # ── EP wallbox priority ────────────────────────────────────────────
+
+    @e3dc_call
+    def get_ep_wallbox_priority(self) -> Any:
+        """Get emergency power wallbox priority."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_EP_WALLBOX_PRIORITY, keepAlive=True
+        )
+
+    # ── PVI self-test ──────────────────────────────────────────────────
+
+    @e3dc_call
+    def pvi_self_test(self) -> None:
+        """Start PVI self-test."""
+        self.e3dc.sendRequest(
+            (RscpTag.PVI_REQ_SELF_TEST, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+
+    # ── PVI device silence ─────────────────────────────────────────────
+
+    @e3dc_call
+    def set_pvi_device_silence(self, silent: bool) -> None:
+        """Enable or disable PVI device silence (relay clicking)."""
+        self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.PVI_REQ_SET_DEVICE_SILENCE, RscpType.Bool, silent),
+                ],
+            ),
+            keepAlive=True,
+        )
+
+    # ── PVI derate to power ────────────────────────────────────────────
+
+    @e3dc_call
+    def set_pvi_derate_to_power(self, power: int) -> None:
+        """Derate the PVI to a specific power limit."""
+        self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.PVI_REQ_DERATE_TO_POWER, RscpType.UInt32, power),
+                ],
+            ),
+            keepAlive=True,
+        )
+
+    # ── Battery training mode ──────────────────────────────────────────
+
+    @e3dc_call
+    def set_battery_training_mode(self, enabled: bool) -> None:
+        """Enable or disable battery training mode."""
+        self.e3dc.sendRequest(
+            (
+                RscpTag.BAT_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.BAT_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.BAT_REQ_SET_TRAINING_MODE, RscpType.Bool, enabled),
+                ],
+            ),
+            keepAlive=True,
+        )
+
+    # ── Battery discharge until empty ──────────────────────────────────
+
+    @e3dc_call
+    def discharge_until_empty(self) -> None:
+        """Force battery discharge until empty."""
+        self.e3dc.sendRequest(
+            (
+                RscpTag.BAT_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.BAT_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.BAT_REQ_SET_DISCHARGE_UNTIL_EMPTY, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+
+    # ── DCDC control ───────────────────────────────────────────────────
+
+    @e3dc_call
+    def set_dcdc_idle(self, dcdc_index: int = 0) -> None:
+        """Set the DC-DC converter to idle."""
+        self.e3dc.sendRequest(
+            (
+                RscpTag.DCDC_REQ_SET_IDLE,
+                RscpType.NoneType,
+                None,
+            ),
+            keepAlive=True,
+        )
+
+    @e3dc_call
+    def set_dcdc_power(self, power: int, dcdc_index: int = 0) -> None:
+        """Set the DC-DC converter target power."""
+        self.e3dc.sendRequest(
+            (
+                RscpTag.DCDC_REQ_SET_POWER,
+                RscpType.Int32,
+                power,
+            ),
+            keepAlive=True,
+        )
+
+    # ── System info: sys specs / stored errors ─────────────────────────
+
+    @e3dc_call
+    def get_sys_specs(self) -> dict[str, Any]:
+        """Get system specifications (name/value pairs)."""
+        req = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_GET_SYS_SPECS, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+        return {"sys_specs": req}
+
+    @e3dc_call
+    def get_stored_errors(self) -> dict[str, Any]:
+        """Get stored error list."""
+        req = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_STORED_ERRORS, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+        return {"stored_errors": req}
+
+    # ── Connected power ────────────────────────────────────────────────
+
+    @e3dc_call
+    def get_connected_power(self) -> Any:
+        """Get the connected power setting."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_CONNECTED_POWER, keepAlive=True
+        )
+
+    @e3dc_call
+    def set_connected_power(self, power: int) -> None:
+        """Set the connected power setting."""
+        self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_CONNECTED_POWER, RscpType.UInt32, power),
+            keepAlive=True,
+        )
+
+    # ── Restart application ────────────────────────────────────────────
+
+    @e3dc_call
+    def restart_application(self) -> bool:
+        """Restart the E3DC application (no OS reboot)."""
+        self.e3dc.sendRequest(
+            (RscpTag.SYS_REQ_RESTART_APPLICATION, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+        return True

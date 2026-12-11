@@ -263,6 +263,9 @@
             },
             "ems-generator-state": {
                 "name": "Generator aktiv"
+            },
+            "ems-ep-overload": {
+                "name": "Notstrom-Überlast"
             }
         },
         "sensor": {
@@ -459,10 +462,10 @@
                 "name": "Wechselrichter Strom L3"
             },
             "pvi-frequency": {
-                "name": "Wechselrichter Frequenz"
+                "name": "Wechselrichter-Frequenz"
             },
             "pvi-temperature": {
-                "name": "Wechselrichter Temperatur {sensor}"
+                "name": "Wechselrichter-Temperatur {sensor}"
             },
             "grid-energy-l1": {
                 "name": "Netzenergie L1"
@@ -485,17 +488,11 @@
             "pvi-string-energy": {
                 "name": "PV-String {string} Energie"
             },
-            "pvi-frequency": {
-                "name": "Wechselrichter-Frequenz"
-            },
             "pvi-system-mode": {
                 "name": "Wechselrichter-Systemmodus"
             },
             "pvi-power-mode": {
                 "name": "Wechselrichter-Leistungsmodus"
-            },
-            "pvi-temperature": {
-                "name": "Wechselrichter-Temperatur {sensor}"
             },
             "emergency-power-status": {
                 "name": "Notstromstatus",
@@ -935,6 +932,21 @@
             },
             "wallbox-diag-temp-2": {
                 "name": "Temperatur 2"
+            },
+            "ems-ep-reserve": {
+                "name": "Notstrom-Reserve"
+            },
+            "ems-peak-shaving-power": {
+                "name": "Peak-Shaving Leistung"
+            },
+            "ems-max-fuse-power": {
+                "name": "Maximale Sicherungsleistung"
+            },
+            "ems-connected-power": {
+                "name": "Anschlussleistung"
+            },
+            "ems-ep-delay": {
+                "name": "Notstrom-Verzögerung"
             }
         },
         "switch": {
@@ -970,6 +982,24 @@
                     "on": "Gesperrt",
                     "off": "Erlaubt"
                 }
+            },
+            "ems-ep-wallbox-allow": {
+                "name": "Wallbox bei Notstrom"
+            },
+            "ems-balanced-phases": {
+                "name": "Phasenausgleich"
+            },
+            "ems-error-buzzer": {
+                "name": "Fehler-Summer"
+            },
+            "pvi-device-silence": {
+                "name": "Wechselrichter lautlos"
+            },
+            "bat-training-mode": {
+                "name": "Batterie-Trainingsmodus"
+            },
+            "wallbox-auto-phase-switch": {
+                "name": "Auto-Phasenumschaltung"
             }
         },
         "button": {
@@ -990,6 +1020,21 @@
             },
             "wallbox-abort-charging": {
                 "name": "Ladevorgang abbrechen"
+            },
+            "pvi-self-test": {
+                "name": "Wechselrichter Selbsttest"
+            },
+            "discharge-until-empty": {
+                "name": "Entladen bis leer"
+            },
+            "restart-application": {
+                "name": "Applikation neustarten"
+            },
+            "dcdc-idle": {
+                "name": "DC/DC-Wandler Leerlauf"
+            },
+            "wallbox-charge-full": {
+                "name": "Vollladung erzwingen"
             }
         },
         "number": {
@@ -998,6 +1043,38 @@
             },
             "battery-wallbox-discharge-limit": {
                 "name": "SOC-Grenze Batterie für Wallbox"
+            },
+            "ems-ep-reserve": {
+                "name": "Notstrom-Reserve"
+            },
+            "ems-peak-shaving-power": {
+                "name": "Peak-Shaving Begrenzung"
+            },
+            "ems-max-fuse-power": {
+                "name": "Maximale Sicherungsleistung"
+            },
+            "ems-connected-power": {
+                "name": "Anschlussleistung"
+            },
+            "ems-ep-delay": {
+                "name": "Notstrom-Verzögerung"
+            },
+            "pvi-derate-to-power": {
+                "name": "Wechselrichter Leistungsbegrenzung"
+            }
+        },
+        "select": {
+            "ems-regulator-mode": {
+                "name": "Regler-Modus"
+            },
+            "ems-regulator-strategy": {
+                "name": "Regler-Strategie"
+            },
+            "ems-generator-mode": {
+                "name": "Generator-Modus"
+            },
+            "wallbox-mode": {
+                "name": "Wallbox-Modus"
             }
         }
     },
