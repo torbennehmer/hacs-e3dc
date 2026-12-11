@@ -251,6 +251,18 @@
             },
             "wallbox-charging": {
                 "name": "Charging"
+            },
+            "pvi-on-grid": {
+                "name": "Inverter grid connected"
+            },
+            "sys-server-online": {
+                "name": "Server online"
+            },
+            "sys-system-rebooting": {
+                "name": "System rebooting"
+            },
+            "ems-generator-state": {
+                "name": "Generator active"
             }
         },
         "sensor": {
@@ -815,6 +827,108 @@
             },
             "sgready-numeric-state": {
                 "name": "SG Ready numeric"
+            },
+            "dcdc-state": {
+                "name": "DC/DC converter state"
+            },
+            "dcdc-substate": {
+                "name": "DC/DC converter substate"
+            },
+            "dcdc-u-bat": {
+                "name": "DC/DC converter battery voltage"
+            },
+            "dcdc-u-dcl": {
+                "name": "DC/DC converter DC link voltage"
+            },
+            "dcdc-i-bat": {
+                "name": "DC/DC converter battery current"
+            },
+            "dcdc-i-dcl": {
+                "name": "DC/DC converter DC link current"
+            },
+            "dcdc-p-bat": {
+                "name": "DC/DC converter battery power"
+            },
+            "dcdc-p-dcl": {
+                "name": "DC/DC converter DC link power"
+            },
+            "pvi-last-error": {
+                "name": "Inverter last error"
+            },
+            "pvi-apparent-power-l1": {
+                "name": "Inverter apparent power L1"
+            },
+            "pvi-apparent-power-l2": {
+                "name": "Inverter apparent power L2"
+            },
+            "pvi-apparent-power-l3": {
+                "name": "Inverter apparent power L3"
+            },
+            "pvi-reactive-power-l1": {
+                "name": "Inverter reactive power L1"
+            },
+            "pvi-reactive-power-l2": {
+                "name": "Inverter reactive power L2"
+            },
+            "pvi-reactive-power-l3": {
+                "name": "Inverter reactive power L3"
+            },
+            "pvi-ac-energy-l1": {
+                "name": "Inverter energy L1"
+            },
+            "pvi-ac-energy-l2": {
+                "name": "Inverter energy L2"
+            },
+            "pvi-ac-energy-l3": {
+                "name": "Inverter energy L3"
+            },
+            "sys-fs-use-percent": {
+                "name": "Filesystem usage"
+            },
+            "sys-fs-size": {
+                "name": "Filesystem size"
+            },
+            "sys-ip-address": {
+                "name": "IP address"
+            },
+            "sys-update-status": {
+                "name": "Update status"
+            },
+            "bat-max-cell-voltage": {
+                "name": "Max cell voltage"
+            },
+            "bat-min-cell-voltage": {
+                "name": "Min cell voltage"
+            },
+            "bat-bpm-status": {
+                "name": "Battery BPM status"
+            },
+            "bat-measured-resistance": {
+                "name": "Battery internal resistance"
+            },
+            "ems-remaining-charge-power": {
+                "name": "Remaining charge power"
+            },
+            "ems-remaining-discharge-power": {
+                "name": "Remaining discharge power"
+            },
+            "ems-used-charge-limit": {
+                "name": "Used charge limit"
+            },
+            "ems-used-discharge-limit": {
+                "name": "Used discharge limit"
+            },
+            "wallbox-diag-errors": {
+                "name": "Diagnostic errors"
+            },
+            "wallbox-diag-warnings": {
+                "name": "Diagnostic warnings"
+            },
+            "wallbox-diag-temp-1": {
+                "name": "Temperature 1"
+            },
+            "wallbox-diag-temp-2": {
+                "name": "Temperature 2"
             }
         },
         "switch": {
@@ -858,6 +972,18 @@
             },
             "wallbox-toggle-wallbox-phases": {
                 "name": "Toggle phases"
+            },
+            "start-emergency-power-test": {
+                "name": "Start emergency power test"
+            },
+            "confirm-errors": {
+                "name": "Confirm errors"
+            },
+            "system-reboot": {
+                "name": "System reboot"
+            },
+            "wallbox-abort-charging": {
+                "name": "Abort charging"
             }
         },
         "number": {

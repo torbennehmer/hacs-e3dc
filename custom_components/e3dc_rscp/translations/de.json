@@ -251,6 +251,18 @@
             },
             "wallbox-charging": {
                 "name": "Lädt"
+            },
+            "pvi-on-grid": {
+                "name": "Wechselrichter am Netz"
+            },
+            "sys-server-online": {
+                "name": "Server online"
+            },
+            "sys-system-rebooting": {
+                "name": "System startet neu"
+            },
+            "ems-generator-state": {
+                "name": "Generator aktiv"
             }
         },
         "sensor": {
@@ -821,6 +833,108 @@
             },
             "sgready-numeric-state": {
                 "name": "SG Ready numerisch"
+            },
+            "dcdc-state": {
+                "name": "DC/DC-Wandler Status"
+            },
+            "dcdc-substate": {
+                "name": "DC/DC-Wandler Unterstatus"
+            },
+            "dcdc-u-bat": {
+                "name": "DC/DC-Wandler Batteriespannung"
+            },
+            "dcdc-u-dcl": {
+                "name": "DC/DC-Wandler Zwischenkreisspannung"
+            },
+            "dcdc-i-bat": {
+                "name": "DC/DC-Wandler Batteriestrom"
+            },
+            "dcdc-i-dcl": {
+                "name": "DC/DC-Wandler Zwischenkreisstrom"
+            },
+            "dcdc-p-bat": {
+                "name": "DC/DC-Wandler Batterieleistung"
+            },
+            "dcdc-p-dcl": {
+                "name": "DC/DC-Wandler Zwischenkreisleistung"
+            },
+            "pvi-last-error": {
+                "name": "Wechselrichter letzter Fehler"
+            },
+            "pvi-apparent-power-l1": {
+                "name": "Wechselrichter Scheinleistung L1"
+            },
+            "pvi-apparent-power-l2": {
+                "name": "Wechselrichter Scheinleistung L2"
+            },
+            "pvi-apparent-power-l3": {
+                "name": "Wechselrichter Scheinleistung L3"
+            },
+            "pvi-reactive-power-l1": {
+                "name": "Wechselrichter Blindleistung L1"
+            },
+            "pvi-reactive-power-l2": {
+                "name": "Wechselrichter Blindleistung L2"
+            },
+            "pvi-reactive-power-l3": {
+                "name": "Wechselrichter Blindleistung L3"
+            },
+            "pvi-ac-energy-l1": {
+                "name": "Wechselrichter Energie L1"
+            },
+            "pvi-ac-energy-l2": {
+                "name": "Wechselrichter Energie L2"
+            },
+            "pvi-ac-energy-l3": {
+                "name": "Wechselrichter Energie L3"
+            },
+            "sys-fs-use-percent": {
+                "name": "Speicherauslastung"
+            },
+            "sys-fs-size": {
+                "name": "Speichergröße"
+            },
+            "sys-ip-address": {
+                "name": "IP-Adresse"
+            },
+            "sys-update-status": {
+                "name": "Update-Status"
+            },
+            "bat-max-cell-voltage": {
+                "name": "Maximale Zellspannung"
+            },
+            "bat-min-cell-voltage": {
+                "name": "Minimale Zellspannung"
+            },
+            "bat-bpm-status": {
+                "name": "Batterie BPM-Status"
+            },
+            "bat-measured-resistance": {
+                "name": "Batterie Innenwiderstand"
+            },
+            "ems-remaining-charge-power": {
+                "name": "Verbleibende Ladeleistung"
+            },
+            "ems-remaining-discharge-power": {
+                "name": "Verbleibende Entladeleistung"
+            },
+            "ems-used-charge-limit": {
+                "name": "Aktuelles Ladelimit"
+            },
+            "ems-used-discharge-limit": {
+                "name": "Aktuelles Entladelimit"
+            },
+            "wallbox-diag-errors": {
+                "name": "Diagnose-Fehler"
+            },
+            "wallbox-diag-warnings": {
+                "name": "Diagnose-Warnungen"
+            },
+            "wallbox-diag-temp-1": {
+                "name": "Temperatur 1"
+            },
+            "wallbox-diag-temp-2": {
+                "name": "Temperatur 2"
             }
         },
         "switch": {
@@ -864,6 +978,18 @@
             },
             "wallbox-toggle-wallbox-phases": {
                 "name": "Phasen umschalten"
+            },
+            "start-emergency-power-test": {
+                "name": "Notstromtest starten"
+            },
+            "confirm-errors": {
+                "name": "Fehler quittieren"
+            },
+            "system-reboot": {
+                "name": "System neustarten"
+            },
+            "wallbox-abort-charging": {
+                "name": "Ladevorgang abbrechen"
             }
         },
         "number": {
