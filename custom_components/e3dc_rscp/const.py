@@ -108,7 +108,11 @@ PLATFORMS: list[Platform] = [
     Platform.SWITCH,
     Platform.BUTTON,
     Platform.NUMBER,
+    Platform.SELECT,
 ]
+
+SERVICE_SET_IDLE_PERIODS = "set_idle_periods"
+SERVICE_CLEAR_IDLE_PERIODS = "clear_idle_periods"
 
 
 class PowerMode(Enum):

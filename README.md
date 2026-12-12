@@ -37,6 +37,14 @@ code.
     - [Password limitations](#password-limitations)
     - [Network restriction](#network-restriction)
   - [Unsupported features configuration schemes](#unsupported-features-configuration-schemes)
+- [Available Entities](#available-entities)
+  - [Plant Sensors](#plant-sensors)
+  - [DC/DC Converter](#dcdc-converter)
+  - [PV Inverter Extended](#pv-inverter-extended)
+  - [Battery Extended](#battery-extended)
+  - [System Info Extended](#system-info-extended)
+  - [Wallbox Diagnostics](#wallbox-diagnostics)
+  - [System Controls (Buttons)](#system-controls-buttons)
 - [Actions](#actions)
   - [Set power limits](#set-power-limits)
   - [Clear current power limits](#clear-current-power-limits)
@@ -186,6 +194,201 @@ tcp:
 Currently, the following features of pye3dc are not supported:
 
 - Web Connections
+
+## Available Entities
+
+The integration exposes a comprehensive set of entities for monitoring
+and controlling your E3DC system. The following tables list all entities
+grouped by category. Diagnostic entities are disabled by default and must
+be enabled manually.
+
+**Device-dependent features:** Optional features (DC/DC converter,
+regulator mode, generator, peak shaving, emergency-power reserve/delay,
+fuse/connected power) are detected at startup. Entities are only created
+when the connected E3DC model actually reports the corresponding data —
+unsupported features are skipped entirely, so no unavailable entities
+appear and no timeouts are caused during polling.
+
+### Plant Sensors
+
+The core power-flow sensors providing an overview of solar production,
+house consumption, battery state, grid exchange and self-sufficiency metrics.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Solar production | sensor | W | Current PV production |
+| House consumption | sensor | W | Current house load |
+| Battery charge / discharge | sensor | W | Battery charging / discharging power |
+| Grid consumption / production | sensor | W | Grid import / export |
+| State of charge (SOC) | sensor | % | Battery state of charge |
+| Autarky | sensor | % | Self-sufficiency ratio |
+| Self consumption | sensor | % | Share of solar used locally |
+| Wallbox consumption | sensor | W | Wallbox power draw (if present) |
+| Emergency power status | sensor | enum | Active / not active / not available |
+| Power mode | sensor | enum | Idle / Charging / Discharging |
+
+Per-phase power, voltage, current, frequency and energy sensors are
+also provided for the grid, inverter and house consumption.
+
+Long-term statistics (autarky, self-consumption, energy totals) are
+available for day, month and year time spans via dedicated `db-day`,
+`db-month` and `db-year` sensors.
+
+### DC/DC Converter
+
+DC-DC converter metrics providing detailed insight into the internal
+power conversion between battery and DC link. All sensors are diagnostic.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| DC/DC converter state | sensor | — | Current state (e.g. `IDLE`) |
+| DC/DC converter substate | sensor | — | Detailed substate (disabled by default) |
+| DC/DC converter battery voltage | sensor | V | Battery-side voltage |
+| DC/DC converter DC link voltage | sensor | V | DC link (intermediate circuit) voltage |
+| DC/DC converter battery current | sensor | A | Battery-side current |
+| DC/DC converter DC link current | sensor | A | DC link current |
+| DC/DC converter battery power | sensor | W | Battery-side power |
+| DC/DC converter DC link power | sensor | W | DC link power |
+
+### PV Inverter Extended
+
+Additional inverter data beyond the standard power-flow metrics.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Inverter grid connected | binary_sensor | — | Whether the inverter is on-grid |
+| Inverter last error | sensor | — | Last inverter error message |
+| Inverter apparent power L1–L3 | sensor | VA | Per-phase apparent power (disabled by default) |
+| Inverter reactive power L1–L3 | sensor | var | Per-phase reactive power (disabled by default) |
+| Inverter energy L1–L3 | sensor | kWh | Total AC energy per phase (disabled by default) |
+
+### Battery Extended
+
+Additional battery data complementing the battery pack/module devices.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Max cell voltage | sensor | V | Highest individual cell voltage |
+| Min cell voltage | sensor | V | Lowest individual cell voltage |
+| Battery BPM status | sensor | — | Battery power management status code |
+
+### System Info Extended
+
+System-level diagnostic data formerly only available via the E3DC web interface.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Filesystem usage | sensor | % | Storage space used, critical for avoiding system crashes |
+| Filesystem size | sensor | — | Total filesystem size (disabled by default) |
+| IP address | sensor | — | Device IP address (disabled by default) |
+| Update status | sensor | — | Firmware update status |
+| Server online | binary_sensor | — | E3DC portal connection status |
+| System rebooting | binary_sensor | — | Whether a system reboot is in progress |
+
+### EMS Extended
+
+Energy Management System sensors providing insight into remaining power
+capabilities and active limits.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Remaining charge power | sensor | W | Available battery charge headroom |
+| Remaining discharge power | sensor | W | Available battery discharge headroom |
+| Used charge limit | sensor | W | Currently active charge power limit |
+| Used discharge limit | sensor | W | Currently active discharge power limit |
+| Generator active | binary_sensor | — | Generator state (disabled by default) |
+
+### Wallbox Diagnostics
+
+Per-wallbox diagnostic sensors providing detailed error, warning and
+temperature readings.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Diagnostic errors | sensor | — | Wallbox error flags (disabled by default) |
+| Diagnostic warnings | sensor | — | Wallbox warning flags (disabled by default) |
+| Temperature 1 | sensor | °C | First temperature sensor (disabled by default) |
+| Temperature 2 | sensor | °C | Second temperature sensor (disabled by default) |
+
+### Wallbox Per-Phase Metering
+
+When the wallbox provides its own phase meters, per-phase power and energy
+sensors are created. These are separate from the wallbox consumption
+sensors above: `consumption-net`/`-sun` split the power by *source*
+(grid vs. solar), while the per-phase sensors show the *physical* power on
+each conductor.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Power L1 / L2 / L3 | sensor | W | Per-phase charging power |
+| Energy L1 / L2 / L3 | sensor | kWh | Per-phase energy counter (disabled by default) |
+| Active phases | sensor | — | Active-phase bitmask (`7` = all three) (disabled by default) |
+
+Only created when the device answers the `WB_REQ_PM_*` tags with numeric
+values; models without wallbox metering get no such entities.
+
+### EMS Configuration & Limits
+
+Energy Management System configuration values and safety limits.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Emergency power reserve | sensor | Wh | Minimum battery charge reserved for backup power |
+| Peak shaving power | sensor | W | Peak shaving power limit |
+| Maximum fuse power | sensor | W | Maximum fuse power setting |
+| Connected power | sensor | W | Connected power setting |
+| Emergency power delay | sensor | s | Delay before emergency power activates |
+
+### Configuration Controls
+
+These entities allow changing system parameters. All are in the CONFIG
+entity category.
+
+**Numbers (set power/energy limits):**
+
+| Entity | Range | Unit | Description |
+|--------|-------|------|-------------|
+| Emergency power reserve | 0–20000 | Wh | Battery charge reserved for backup |
+| Peak shaving power limit | 0–30000 | W | Maximum grid draw limit |
+| Maximum fuse power | 0–100000 | W | Fuse power limit |
+| Connected power | 0–100000 | W | Connected power setting |
+| Emergency power delay | 0–3600 | s | Backup power activation delay |
+| Inverter power limit | 0–20000 | W | PV inverter power cap |
+
+**Switches (enable/disable features):**
+
+| Switch | Description |
+|--------|-------------|
+| Wallbox during emergency power | Allow wallbox charging during backup power |
+| Balanced phases | Phase balancing on/off |
+| Error buzzer | Audible error alarm on/off |
+| Inverter silent mode | Suppress inverter relay clicking |
+| Battery training mode | Battery calibration/training mode |
+| Auto phase switch | Automatic 1/3-phase wallbox switching (per wallbox) |
+
+**Selects (choose operating modes):**
+
+| Select | Options | Description |
+|--------|---------|-------------|
+| Regulator mode | device-specific | EMS regulator operating mode |
+| Regulator strategy | device-specific | EMS regulation strategy |
+| Generator mode | device-specific | Backup generator mode |
+
+### System Controls (Buttons)
+
+Buttons that trigger one-shot system commands. Use with caution.
+
+| Button | Description |
+|--------|-------------|
+| Start emergency power test | Triggers a controlled off-grid test of the backup power system |
+| Confirm errors | Acknowledges all currently pending system errors |
+| System reboot | Restarts the E3DC unit (**disabled by default**, requires user activation) |
+| Restart application | Reloads application without OS reboot (**disabled by default**) |
+| Abort charging | Stops an active wallbox charging session (per wallbox) |
+| Charge until full | Forces wallbox to full charge (**disabled by default**, per wallbox) |
+| Inverter self-test | Runs PV inverter diagnostic (**disabled by default**) |
+| Discharge battery until empty | Forces complete battery discharge (**disabled by default**) |
+| DC/DC converter to idle | Puts DC-DC converter in idle state (**disabled by default**) |
 
 ## Actions
 

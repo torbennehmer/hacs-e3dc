@@ -17,7 +17,7 @@
                     "auth_type": "Authentication type"
                 },
                 "data_description": {
-                    "auth_type": "Portal-User: Use your E3DC portal account (email + password). Local user: Use the offline RSCP user (username is fixed to 'local.user', password configured on the device under Personalize \u2192 User profile \u2192 Password for offline RSCP user)."
+                    "auth_type": "Portal-User: Use your E3DC portal account (email + password). Local user: Use the offline RSCP user (username is fixed to 'local.user', password configured on the device under Personalize → User profile → Password for offline RSCP user)."
                 }
             },
             "credentials": {
@@ -32,8 +32,8 @@
                 "data_description": {
                     "host": "IP address or hostname of the E3DC device on your local network (e.g. 192.168.1.100).",
                     "username": "Your E3DC portal email address (only for Portal-User).",
-                    "password": "Portal-User: your E3DC portal password.\nLocal user: the offline RSCP user password set on the device (Personalize \u2192 User profile \u2192 Password for offline RSCP user).",
-                    "rscpkey": "The RSCP encryption key configured on the device (Personalize \u2192 User profile \u2192 RSCP password). This is the encryption key, not a login password."
+                    "password": "Portal-User: your E3DC portal password.\nLocal user: the offline RSCP user password set on the device (Personalize → User profile → Password for offline RSCP user).",
+                    "rscpkey": "The RSCP encryption key configured on the device (Personalize → User profile → RSCP password). This is the encryption key, not a login password."
                 }
             },
             "reauth_confirm": {
@@ -59,7 +59,7 @@
                     "host": "IP address or hostname of the E3DC device on your local network (e.g. 192.168.1.100).",
                     "username": "Your E3DC portal email address (only for Portal-User).",
                     "password": "Portal-User: your E3DC portal password.\nLocal user: the offline RSCP user password set on the device.",
-                    "rscpkey": "The RSCP encryption key configured on the device (Personalize \u2192 User profile \u2192 RSCP password)."
+                    "rscpkey": "The RSCP encryption key configured on the device (Personalize → User profile → RSCP password)."
                 }
             },
             "reconfigure": {
@@ -85,7 +85,7 @@
                     "host": "IP address or hostname of the E3DC device on your local network (e.g. 192.168.1.100).",
                     "username": "Your E3DC portal email address (only for Portal-User).",
                     "password": "Portal-User: your E3DC portal password.\nLocal user: the offline RSCP user password set on the device.",
-                    "rscpkey": "The RSCP encryption key configured on the device (Personalize \u2192 User profile \u2192 RSCP password)."
+                    "rscpkey": "The RSCP encryption key configured on the device (Personalize → User profile → RSCP password)."
                 }
             },
             "discovery_confirm": {
@@ -104,7 +104,7 @@
                     "auth_type": "Authentication type"
                 },
                 "data_description": {
-                    "auth_type": "Portal-User: Use your E3DC portal account (email + password). Local user: Use the offline RSCP user (username is fixed to 'local.user', password configured on the device under Personalize \u2192 User profile \u2192 Password for offline RSCP user)."
+                    "auth_type": "Portal-User: Use your E3DC portal account (email + password). Local user: Use the offline RSCP user (username is fixed to 'local.user', password configured on the device under Personalize → User profile → Password for offline RSCP user)."
                 }
             },
             "ssdp_confirm": {
@@ -117,8 +117,8 @@
                 },
                 "data_description": {
                     "username": "Your E3DC portal email address (only for Portal-User).",
-                    "password": "Portal-User: your E3DC portal password.\nLocal user: the offline RSCP user password set on the device (Personalize \u2192 User profile \u2192 Password for offline RSCP user).",
-                    "rscpkey": "The RSCP encryption key configured on the device (Personalize \u2192 User profile \u2192 RSCP password). This is the encryption key, not a login password."
+                    "password": "Portal-User: your E3DC portal password.\nLocal user: the offline RSCP user password set on the device (Personalize → User profile → Password for offline RSCP user).",
+                    "rscpkey": "The RSCP encryption key configured on the device (Personalize → User profile → RSCP password). This is the encryption key, not a login password."
                 }
             }
         }
@@ -251,6 +251,21 @@
             },
             "wallbox-charging": {
                 "name": "Charging"
+            },
+            "pvi-on-grid": {
+                "name": "Inverter grid connected"
+            },
+            "sys-server-online": {
+                "name": "Server online"
+            },
+            "sys-system-rebooting": {
+                "name": "System rebooting"
+            },
+            "ems-generator-state": {
+                "name": "Generator active"
+            },
+            "ems-ep-overload": {
+                "name": "Emergency power overload"
             }
         },
         "sensor": {
@@ -815,6 +830,129 @@
             },
             "sgready-numeric-state": {
                 "name": "SG Ready numeric"
+            },
+            "dcdc-state": {
+                "name": "DC/DC converter state"
+            },
+            "dcdc-substate": {
+                "name": "DC/DC converter substate"
+            },
+            "dcdc-u-bat": {
+                "name": "DC/DC converter battery voltage"
+            },
+            "dcdc-u-dcl": {
+                "name": "DC/DC converter DC link voltage"
+            },
+            "dcdc-i-bat": {
+                "name": "DC/DC converter battery current"
+            },
+            "dcdc-i-dcl": {
+                "name": "DC/DC converter DC link current"
+            },
+            "dcdc-p-bat": {
+                "name": "DC/DC converter battery power"
+            },
+            "dcdc-p-dcl": {
+                "name": "DC/DC converter DC link power"
+            },
+            "pvi-last-error": {
+                "name": "Inverter last error"
+            },
+            "pvi-apparent-power-l1": {
+                "name": "Inverter apparent power L1"
+            },
+            "pvi-apparent-power-l2": {
+                "name": "Inverter apparent power L2"
+            },
+            "pvi-apparent-power-l3": {
+                "name": "Inverter apparent power L3"
+            },
+            "pvi-reactive-power-l1": {
+                "name": "Inverter reactive power L1"
+            },
+            "pvi-reactive-power-l2": {
+                "name": "Inverter reactive power L2"
+            },
+            "pvi-reactive-power-l3": {
+                "name": "Inverter reactive power L3"
+            },
+            "pvi-ac-energy-l1": {
+                "name": "Inverter energy L1"
+            },
+            "pvi-ac-energy-l2": {
+                "name": "Inverter energy L2"
+            },
+            "pvi-ac-energy-l3": {
+                "name": "Inverter energy L3"
+            },
+            "sys-fs-use-percent": {
+                "name": "Filesystem usage"
+            },
+            "sys-fs-size": {
+                "name": "Filesystem size"
+            },
+            "sys-ip-address": {
+                "name": "IP address"
+            },
+            "sys-update-status": {
+                "name": "Update status"
+            },
+            "bat-max-cell-voltage": {
+                "name": "Max cell voltage"
+            },
+            "bat-min-cell-voltage": {
+                "name": "Min cell voltage"
+            },
+            "bat-bpm-status": {
+                "name": "Battery BPM status"
+            },
+            "ems-remaining-charge-power": {
+                "name": "Remaining charge power"
+            },
+            "ems-remaining-discharge-power": {
+                "name": "Remaining discharge power"
+            },
+            "ems-used-charge-limit": {
+                "name": "Used charge limit"
+            },
+            "ems-used-discharge-limit": {
+                "name": "Used discharge limit"
+            },
+            "wallbox-diag-errors": {
+                "name": "Diagnostic errors"
+            },
+            "wallbox-diag-warnings": {
+                "name": "Diagnostic warnings"
+            },
+            "wallbox-diag-temp-1": {
+                "name": "Temperature 1"
+            },
+            "wallbox-diag-temp-2": {
+                "name": "Temperature 2"
+            },
+            "ems-ep-reserve": {
+                "name": "Emergency power reserve"
+            },
+            "ems-peak-shaving-power": {
+                "name": "Peak shaving power"
+            },
+            "ems-max-fuse-power": {
+                "name": "Maximum fuse power"
+            },
+            "ems-connected-power": {
+                "name": "Connected power"
+            },
+            "ems-ep-delay": {
+                "name": "Emergency power delay"
+            },
+            "wallbox-power-phase": {
+                "name": "Power L{phase}"
+            },
+            "wallbox-energy-phase": {
+                "name": "Energy L{phase}"
+            },
+            "wallbox-active-phases": {
+                "name": "Active phases"
             }
         },
         "switch": {
@@ -850,6 +988,24 @@
                     "on": "Blocked",
                     "off": "Allowed"
                 }
+            },
+            "ems-ep-wallbox-allow": {
+                "name": "Wallbox during emergency power"
+            },
+            "ems-balanced-phases": {
+                "name": "Balanced phases"
+            },
+            "ems-error-buzzer": {
+                "name": "Error buzzer"
+            },
+            "pvi-device-silence": {
+                "name": "Inverter silent mode"
+            },
+            "bat-training-mode": {
+                "name": "Battery training mode"
+            },
+            "wallbox-auto-phase-switch": {
+                "name": "Auto phase switch"
             }
         },
         "button": {
@@ -858,6 +1014,33 @@
             },
             "wallbox-toggle-wallbox-phases": {
                 "name": "Toggle phases"
+            },
+            "start-emergency-power-test": {
+                "name": "Start emergency power test"
+            },
+            "confirm-errors": {
+                "name": "Confirm errors"
+            },
+            "system-reboot": {
+                "name": "System reboot"
+            },
+            "wallbox-abort-charging": {
+                "name": "Abort charging"
+            },
+            "pvi-self-test": {
+                "name": "Inverter self-test"
+            },
+            "discharge-until-empty": {
+                "name": "Discharge battery until empty"
+            },
+            "restart-application": {
+                "name": "Restart application"
+            },
+            "dcdc-idle": {
+                "name": "Set DC/DC to idle"
+            },
+            "wallbox-charge-full": {
+                "name": "Charge until full"
             }
         },
         "number": {
@@ -866,6 +1049,35 @@
             },
             "battery-wallbox-discharge-limit": {
                 "name": "Battery-to-Wallbox SOC limit"
+            },
+            "ems-ep-reserve": {
+                "name": "Emergency power reserve"
+            },
+            "ems-peak-shaving-power": {
+                "name": "Peak shaving power limit"
+            },
+            "ems-max-fuse-power": {
+                "name": "Maximum fuse power"
+            },
+            "ems-connected-power": {
+                "name": "Connected power"
+            },
+            "ems-ep-delay": {
+                "name": "Emergency power delay"
+            },
+            "pvi-derate-to-power": {
+                "name": "Inverter power limit"
+            }
+        },
+        "select": {
+            "ems-regulator-mode": {
+                "name": "Regulator mode"
+            },
+            "ems-regulator-strategy": {
+                "name": "Regulator strategy"
+            },
+            "ems-generator-mode": {
+                "name": "Generator mode"
             }
         }
     },

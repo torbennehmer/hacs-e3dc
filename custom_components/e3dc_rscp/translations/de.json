@@ -251,6 +251,21 @@
             },
             "wallbox-charging": {
                 "name": "Lädt"
+            },
+            "pvi-on-grid": {
+                "name": "Wechselrichter am Netz"
+            },
+            "sys-server-online": {
+                "name": "Server online"
+            },
+            "sys-system-rebooting": {
+                "name": "System startet neu"
+            },
+            "ems-generator-state": {
+                "name": "Generator aktiv"
+            },
+            "ems-ep-overload": {
+                "name": "Notstrom-Überlast"
             }
         },
         "sensor": {
@@ -447,10 +462,10 @@
                 "name": "Wechselrichter Strom L3"
             },
             "pvi-frequency": {
-                "name": "Wechselrichter Frequenz"
+                "name": "Wechselrichter-Frequenz"
             },
             "pvi-temperature": {
-                "name": "Wechselrichter Temperatur {sensor}"
+                "name": "Wechselrichter-Temperatur {sensor}"
             },
             "grid-energy-l1": {
                 "name": "Netzenergie L1"
@@ -473,17 +488,11 @@
             "pvi-string-energy": {
                 "name": "PV-String {string} Energie"
             },
-            "pvi-frequency": {
-                "name": "Wechselrichter-Frequenz"
-            },
             "pvi-system-mode": {
                 "name": "Wechselrichter-Systemmodus"
             },
             "pvi-power-mode": {
                 "name": "Wechselrichter-Leistungsmodus"
-            },
-            "pvi-temperature": {
-                "name": "Wechselrichter-Temperatur {sensor}"
             },
             "emergency-power-status": {
                 "name": "Notstromstatus",
@@ -821,6 +830,129 @@
             },
             "sgready-numeric-state": {
                 "name": "SG Ready numerisch"
+            },
+            "dcdc-state": {
+                "name": "DC/DC-Wandler Status"
+            },
+            "dcdc-substate": {
+                "name": "DC/DC-Wandler Unterstatus"
+            },
+            "dcdc-u-bat": {
+                "name": "DC/DC-Wandler Batteriespannung"
+            },
+            "dcdc-u-dcl": {
+                "name": "DC/DC-Wandler Zwischenkreisspannung"
+            },
+            "dcdc-i-bat": {
+                "name": "DC/DC-Wandler Batteriestrom"
+            },
+            "dcdc-i-dcl": {
+                "name": "DC/DC-Wandler Zwischenkreisstrom"
+            },
+            "dcdc-p-bat": {
+                "name": "DC/DC-Wandler Batterieleistung"
+            },
+            "dcdc-p-dcl": {
+                "name": "DC/DC-Wandler Zwischenkreisleistung"
+            },
+            "pvi-last-error": {
+                "name": "Wechselrichter letzter Fehler"
+            },
+            "pvi-apparent-power-l1": {
+                "name": "Wechselrichter Scheinleistung L1"
+            },
+            "pvi-apparent-power-l2": {
+                "name": "Wechselrichter Scheinleistung L2"
+            },
+            "pvi-apparent-power-l3": {
+                "name": "Wechselrichter Scheinleistung L3"
+            },
+            "pvi-reactive-power-l1": {
+                "name": "Wechselrichter Blindleistung L1"
+            },
+            "pvi-reactive-power-l2": {
+                "name": "Wechselrichter Blindleistung L2"
+            },
+            "pvi-reactive-power-l3": {
+                "name": "Wechselrichter Blindleistung L3"
+            },
+            "pvi-ac-energy-l1": {
+                "name": "Wechselrichter Energie L1"
+            },
+            "pvi-ac-energy-l2": {
+                "name": "Wechselrichter Energie L2"
+            },
+            "pvi-ac-energy-l3": {
+                "name": "Wechselrichter Energie L3"
+            },
+            "sys-fs-use-percent": {
+                "name": "Speicherauslastung"
+            },
+            "sys-fs-size": {
+                "name": "Speichergröße"
+            },
+            "sys-ip-address": {
+                "name": "IP-Adresse"
+            },
+            "sys-update-status": {
+                "name": "Update-Status"
+            },
+            "bat-max-cell-voltage": {
+                "name": "Maximale Zellspannung"
+            },
+            "bat-min-cell-voltage": {
+                "name": "Minimale Zellspannung"
+            },
+            "bat-bpm-status": {
+                "name": "Batterie BPM-Status"
+            },
+            "ems-remaining-charge-power": {
+                "name": "Verbleibende Ladeleistung"
+            },
+            "ems-remaining-discharge-power": {
+                "name": "Verbleibende Entladeleistung"
+            },
+            "ems-used-charge-limit": {
+                "name": "Aktuelles Ladelimit"
+            },
+            "ems-used-discharge-limit": {
+                "name": "Aktuelles Entladelimit"
+            },
+            "wallbox-diag-errors": {
+                "name": "Diagnose-Fehler"
+            },
+            "wallbox-diag-warnings": {
+                "name": "Diagnose-Warnungen"
+            },
+            "wallbox-diag-temp-1": {
+                "name": "Temperatur 1"
+            },
+            "wallbox-diag-temp-2": {
+                "name": "Temperatur 2"
+            },
+            "ems-ep-reserve": {
+                "name": "Notstrom-Reserve"
+            },
+            "ems-peak-shaving-power": {
+                "name": "Peak-Shaving Leistung"
+            },
+            "ems-max-fuse-power": {
+                "name": "Maximale Sicherungsleistung"
+            },
+            "ems-connected-power": {
+                "name": "Anschlussleistung"
+            },
+            "ems-ep-delay": {
+                "name": "Notstrom-Verzögerung"
+            },
+            "wallbox-power-phase": {
+                "name": "Leistung L{phase}"
+            },
+            "wallbox-energy-phase": {
+                "name": "Energie L{phase}"
+            },
+            "wallbox-active-phases": {
+                "name": "Aktive Phasen"
             }
         },
         "switch": {
@@ -856,6 +988,24 @@
                     "on": "Gesperrt",
                     "off": "Erlaubt"
                 }
+            },
+            "ems-ep-wallbox-allow": {
+                "name": "Wallbox bei Notstrom"
+            },
+            "ems-balanced-phases": {
+                "name": "Phasenausgleich"
+            },
+            "ems-error-buzzer": {
+                "name": "Fehler-Summer"
+            },
+            "pvi-device-silence": {
+                "name": "Wechselrichter lautlos"
+            },
+            "bat-training-mode": {
+                "name": "Batterie-Trainingsmodus"
+            },
+            "wallbox-auto-phase-switch": {
+                "name": "Auto-Phasenumschaltung"
             }
         },
         "button": {
@@ -864,6 +1014,33 @@
             },
             "wallbox-toggle-wallbox-phases": {
                 "name": "Phasen umschalten"
+            },
+            "start-emergency-power-test": {
+                "name": "Notstromtest starten"
+            },
+            "confirm-errors": {
+                "name": "Fehler quittieren"
+            },
+            "system-reboot": {
+                "name": "System neustarten"
+            },
+            "wallbox-abort-charging": {
+                "name": "Ladevorgang abbrechen"
+            },
+            "pvi-self-test": {
+                "name": "Wechselrichter Selbsttest"
+            },
+            "discharge-until-empty": {
+                "name": "Entladen bis leer"
+            },
+            "restart-application": {
+                "name": "Applikation neustarten"
+            },
+            "dcdc-idle": {
+                "name": "DC/DC-Wandler Leerlauf"
+            },
+            "wallbox-charge-full": {
+                "name": "Vollladung erzwingen"
             }
         },
         "number": {
@@ -872,6 +1049,35 @@
             },
             "battery-wallbox-discharge-limit": {
                 "name": "SOC-Grenze Batterie für Wallbox"
+            },
+            "ems-ep-reserve": {
+                "name": "Notstrom-Reserve"
+            },
+            "ems-peak-shaving-power": {
+                "name": "Peak-Shaving Begrenzung"
+            },
+            "ems-max-fuse-power": {
+                "name": "Maximale Sicherungsleistung"
+            },
+            "ems-connected-power": {
+                "name": "Anschlussleistung"
+            },
+            "ems-ep-delay": {
+                "name": "Notstrom-Verzögerung"
+            },
+            "pvi-derate-to-power": {
+                "name": "Wechselrichter Leistungsbegrenzung"
+            }
+        },
+        "select": {
+            "ems-regulator-mode": {
+                "name": "Regler-Modus"
+            },
+            "ems-regulator-strategy": {
+                "name": "Regler-Strategie"
+            },
+            "ems-generator-mode": {
+                "name": "Generator-Modus"
             }
         }
     },
