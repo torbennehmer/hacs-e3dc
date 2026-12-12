@@ -311,6 +311,23 @@ temperature readings.
 | Temperature 1 | sensor | °C | First temperature sensor (disabled by default) |
 | Temperature 2 | sensor | °C | Second temperature sensor (disabled by default) |
 
+### Wallbox Per-Phase Metering
+
+When the wallbox provides its own phase meters, per-phase power and energy
+sensors are created. These are separate from the wallbox consumption
+sensors above: `consumption-net`/`-sun` split the power by *source*
+(grid vs. solar), while the per-phase sensors show the *physical* power on
+each conductor.
+
+| Entity | Type | Unit | Description |
+|--------|------|------|-------------|
+| Power L1 / L2 / L3 | sensor | W | Per-phase charging power |
+| Energy L1 / L2 / L3 | sensor | kWh | Per-phase energy counter (disabled by default) |
+| Active phases | sensor | — | Active-phase bitmask (`7` = all three) (disabled by default) |
+
+Only created when the device answers the `WB_REQ_PM_*` tags with numeric
+values; models without wallbox metering get no such entities.
+
 ### EMS Configuration & Limits
 
 Energy Management System configuration values and safety limits.

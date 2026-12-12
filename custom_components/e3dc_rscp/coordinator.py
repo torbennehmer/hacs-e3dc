@@ -276,6 +276,42 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Return True if the device supports the given optional feature."""
         return bool(self._capabilities.get(name, False))
 
+    async def async_detect_wallbox_capabilities(self) -> None:
+        """Detect optional per-wallbox features (per-phase metering).
+
+        Wallboxes are identified after the initial connect, so this runs once
+        right after :meth:`async_identify_wallboxes` and before the entity
+        platforms are set up.
+        """
+        if not self._wallboxes:
+            return
+        try:
+            data = await self.hass.async_add_executor_job(
+                self.proxy.get_wallbox_phase_data, self._wallboxes[0]["index"]
+            )
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Wallbox per-phase metering not supported: %s", ex)
+            self._capabilities["wallbox_phases"] = False
+            return
+
+        # Supported only if the device answers with numeric counters. Error
+        # placeholders are returned as strings and therefore rejected.
+        self._capabilities["wallbox_phases"] = any(
+            isinstance(data.get(key), (int, float)) and not isinstance(data.get(key), bool)
+            for key in (
+                "power_l1",
+                "power_l2",
+                "power_l3",
+                "energy_l1",
+                "energy_l2",
+                "energy_l3",
+            )
+        )
+        _LOGGER.debug(
+            "Wallbox per-phase metering supported: %s",
+            self._capabilities["wallbox_phases"],
+        )
+
     @property
     def capabilities(self) -> dict[str, bool]:
         """Return the detected capability flags."""
@@ -1123,6 +1159,25 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     wallbox["index"],
                     ex,
                 )
+
+            # Per-phase metering (only when the device supports it)
+            if self.has_capability("wallbox_phases"):
+                try:
+                    phase_data: dict[str, Any] = (
+                        await self.hass.async_add_executor_job(
+                            self.proxy.get_wallbox_phase_data, wallbox["index"]
+                        )
+                    )
+                    for key, value in phase_data.items():
+                        self._mydata[
+                            f"{wallbox_key}-{key.replace('_', '-')}"
+                        ] = value
+                except HomeAssistantError as ex:
+                    _LOGGER.debug(
+                        "Failed to load wallbox %s phase data: %s",
+                        wallbox["index"],
+                        ex,
+                    )
 
     async def _load_timezone_settings(self) -> None:
         """Load the current timezone offset from the E3DC, using its local timezone data.
