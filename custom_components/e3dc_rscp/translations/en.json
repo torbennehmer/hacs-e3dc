@@ -471,6 +471,15 @@
             "emergency-power-numeric-status": {
                 "name": "Emergency power status numeric"
             },
+            "powermeter-phase": {
+                "name": "{meter} L{phase}"
+            },
+            "powermeter-voltage-phase": {
+                "name": "{meter} L{phase} voltage"
+            },
+            "powermeter-energy-phase": {
+                "name": "{meter} L{phase} energy"
+            },
             "grid-energy-l1": {
                 "name": "Grid energy L1"
             },

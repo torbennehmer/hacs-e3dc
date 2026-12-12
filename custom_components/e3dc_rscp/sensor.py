@@ -1040,7 +1040,11 @@ async def async_setup_entry(
         for phase in ("l1", "l2", "l3"):
             phase_power_description = E3DCSensorEntityDescription(
                 has_entity_name=True,
-                name=f"{powermeter_config['name']} L{phase[-1]}",
+                translation_key="powermeter-phase",
+                translation_placeholders={
+                    "meter": powermeter_config["name"],
+                    "phase": phase[-1],
+                },
                 key=f"{powermeter_config['key']}-{phase}",
                 icon="mdi:meter-electric",
                 native_unit_of_measurement=UnitOfPower.WATT,
@@ -1053,7 +1057,11 @@ async def async_setup_entry(
             )
             phase_voltage_description = E3DCSensorEntityDescription(
                 has_entity_name=True,
-                name=f"{powermeter_config['name']} L{phase[-1]} voltage",
+                translation_key="powermeter-voltage-phase",
+                translation_placeholders={
+                    "meter": powermeter_config["name"],
+                    "phase": phase[-1],
+                },
                 key=f"{powermeter_config['key']}-voltage-{phase}",
                 icon="mdi:sine-wave",
                 native_unit_of_measurement=UnitOfElectricPotential.VOLT,
@@ -1067,7 +1075,11 @@ async def async_setup_entry(
             )
             phase_energy_description = E3DCSensorEntityDescription(
                 has_entity_name=True,
-                name=f"{powermeter_config['name']} L{phase[-1]} energy",
+                translation_key="powermeter-energy-phase",
+                translation_placeholders={
+                    "meter": powermeter_config["name"],
+                    "phase": phase[-1],
+                },
                 key=f"{powermeter_config['key']}-energy-{phase}",
                 icon="mdi:meter-electric",
                 native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
