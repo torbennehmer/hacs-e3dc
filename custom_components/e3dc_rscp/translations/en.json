@@ -947,6 +947,15 @@
             },
             "ems-ep-delay": {
                 "name": "Emergency power delay"
+            },
+            "wallbox-power-phase": {
+                "name": "Power L{phase}"
+            },
+            "wallbox-energy-phase": {
+                "name": "Energy L{phase}"
+            },
+            "wallbox-active-phases": {
+                "name": "Active phases"
             }
         },
         "switch": {

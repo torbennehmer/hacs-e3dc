@@ -1155,6 +1155,46 @@ class E3DCProxy:
             "diag_temp_2": rscpFindTagIndex(req, "WB_DIAG_TEMP_2"),
         }
 
+    @e3dc_call
+    def get_wallbox_phase_data(self, wallbox_index: int) -> dict[str, Any]:
+        """Get per-phase power/energy and the active-phase bitmask of a wallbox."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.WB_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.WB_INDEX, RscpType.UChar8, wallbox_index),
+                    (RscpTag.WB_REQ_PM_POWER_L1, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_POWER_L2, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_POWER_L3, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_ENERGY_L1, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_ENERGY_L2, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_ENERGY_L3, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_ACTIVE_PHASES, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        return {
+            "power_l1": self._round_or_none(rscpFindTagIndex(req, RscpTag.WB_PM_POWER_L1), 0),
+            "power_l2": self._round_or_none(rscpFindTagIndex(req, RscpTag.WB_PM_POWER_L2), 0),
+            "power_l3": self._round_or_none(rscpFindTagIndex(req, RscpTag.WB_PM_POWER_L3), 0),
+            "energy_l1": self._round_or_none(rscpFindTagIndex(req, RscpTag.WB_PM_ENERGY_L1), 0),
+            "energy_l2": self._round_or_none(rscpFindTagIndex(req, RscpTag.WB_PM_ENERGY_L2), 0),
+            "energy_l3": self._round_or_none(rscpFindTagIndex(req, RscpTag.WB_PM_ENERGY_L3), 0),
+            "active_phases": rscpFindTagIndex(req, RscpTag.WB_PM_ACTIVE_PHASES),
+        }
+
+    @staticmethod
+    def _round_or_none(value: Any, digits: int) -> float | None:
+        """Round a numeric RSCP float, or return None for errors/non-numbers."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            return round(float(value), digits)
+        except (TypeError, ValueError):
+            return None
+
     # ── EMS controls ────────────────────────────────────────────────────
 
     @e3dc_call

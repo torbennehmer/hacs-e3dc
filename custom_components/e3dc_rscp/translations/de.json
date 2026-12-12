@@ -947,6 +947,15 @@
             },
             "ems-ep-delay": {
                 "name": "Notstrom-Verzögerung"
+            },
+            "wallbox-power-phase": {
+                "name": "Leistung L{phase}"
+            },
+            "wallbox-energy-phase": {
+                "name": "Energie L{phase}"
+            },
+            "wallbox-active-phases": {
+                "name": "Aktive Phasen"
             }
         },
         "switch": {
