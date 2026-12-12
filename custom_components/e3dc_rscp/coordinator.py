@@ -870,11 +870,40 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
 
         self._mydata["pvi-on-grid"] = on_grid_data.get("on_grid")
-        self._mydata["pvi-last-error"] = on_grid_data.get("last_error")
+        raw_error = on_grid_data.get("last_error")
+        state, attrs = self._decode_pvi_error(raw_error)
+        self._mydata["pvi-last-error"] = state
+        if attrs:
+            self._mydata["pvi-last-error-attributes"] = attrs
         for key, value in power_data.items():
             self._mydata[f"pvi-{key}"] = value
         for key, value in energy_data.items():
             self._mydata[f"pvi-ac-{key}"] = value
+
+    @staticmethod
+    def _decode_pvi_error(raw: Any) -> tuple[Any, dict[str, Any] | None]:
+        """Decode ``PVI_LAST_ERROR`` (format ``"3  [00000000]"``).
+
+        The number before the brackets is an internal error counter, the hex
+        value in brackets is the error bit field (``00000000`` = no error).
+        Returns the sensor state (``ok`` when clean) and optional attributes.
+        """
+        if not isinstance(raw, str):
+            return raw, None
+        match = re.match(
+            r"^\s*(\d+)\s*\[\s*(?:0x)?([0-9A-Fa-f]+)\s*\]", raw
+        )
+        if not match:
+            return raw, {"raw": raw}
+        counter = int(match.group(1))
+        status = int(match.group(2), 16)
+        attrs = {
+            "raw": raw,
+            "error_counter": counter,
+            "error_status": f"0x{status:08x}",
+            "error_active": status != 0,
+        }
+        return ("ok" if status == 0 else raw), attrs
 
     async def _load_and_process_system_info_extended(self) -> None:
         """Load filesystem usage, network info, server status, update status."""
@@ -920,7 +949,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._mydata["bat-max-cell-voltage"] = cell_data.get("max_cell_voltage")
         self._mydata["bat-min-cell-voltage"] = cell_data.get("min_cell_voltage")
         self._mydata["bat-bpm-status"] = internals.get("bpm_status")
-        self._mydata["bat-measured-resistance"] = internals.get("measured_resistance")
 
     async def _load_and_process_remaining_battery_power(self) -> None:
         """Load remaining battery charge/discharge power."""
@@ -1016,6 +1044,50 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._mydata["ems-ep-overload"] = bool(ep_overload) if ep_overload is not None else None
         except HomeAssistantError as ex:
             _LOGGER.debug("Failed to load EP overload status: %s", ex)
+
+        # Switch state read-back so the entities do not stay "unknown".
+        try:
+            balanced = await self.hass.async_add_executor_job(
+                self.proxy.get_balanced_phases
+            )
+            if balanced is not None:
+                self._mydata["ems-balanced-phases"] = bool(balanced)
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Failed to load balanced phases: %s", ex)
+        try:
+            buzzer = await self.hass.async_add_executor_job(
+                self.proxy.get_error_buzzer_enabled
+            )
+            if buzzer is not None:
+                self._mydata["ems-error-buzzer"] = bool(buzzer)
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Failed to load error buzzer state: %s", ex)
+        try:
+            training = await self.hass.async_add_executor_job(
+                self.proxy.get_battery_training_mode
+            )
+            if training is not None:
+                self._mydata["bat-training-mode"] = bool(training)
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Failed to load battery training mode: %s", ex)
+        if self.has_capability("ep_wallbox"):
+            try:
+                allow = await self.hass.async_add_executor_job(
+                    self.proxy.get_ep_wallbox_allow
+                )
+                if allow is not None:
+                    self._mydata["ems-ep-wallbox-allow"] = bool(allow)
+            except HomeAssistantError as ex:
+                _LOGGER.debug("Failed to load EP wallbox allow: %s", ex)
+        if not self._isFarmController:
+            try:
+                silence = await self.hass.async_add_executor_job(
+                    self.proxy.get_pvi_device_silence
+                )
+                if silence is not None:
+                    self._mydata["pvi-device-silence"] = bool(silence)
+            except HomeAssistantError as ex:
+                _LOGGER.debug("Failed to load PVI device silence: %s", ex)
 
     async def _load_and_process_emergency_power_status(self) -> None:
         """Load and process detailed EMS emergency power status."""
