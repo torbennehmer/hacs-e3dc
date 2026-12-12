@@ -906,9 +906,6 @@
             "bat-bpm-status": {
                 "name": "Batterie BPM-Status"
             },
-            "bat-measured-resistance": {
-                "name": "Batterie Innenwiderstand"
-            },
             "ems-remaining-charge-power": {
                 "name": "Verbleibende Ladeleistung"
             },

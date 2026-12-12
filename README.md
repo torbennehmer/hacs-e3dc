@@ -271,7 +271,6 @@ Additional battery data complementing the battery pack/module devices.
 | Max cell voltage | sensor | V | Highest individual cell voltage |
 | Min cell voltage | sensor | V | Lowest individual cell voltage |
 | Battery BPM status | sensor | — | Battery power management status code |
-| Battery internal resistance | sensor | Ω | Measured internal resistance (disabled by default) |
 
 ### System Info Extended
 

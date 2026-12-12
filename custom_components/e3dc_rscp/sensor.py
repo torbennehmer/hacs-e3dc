@@ -633,6 +633,7 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
         key="pvi-last-error",
         translation_key="pvi-last-error",
         icon="mdi:alert-circle",
+        icons={"ok": "mdi:check-circle"},
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     E3DCSensorEntityDescription(
@@ -780,16 +781,6 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
         entity_registry_enabled_default=False,
         icon="mdi:information-outline",
         entity_category=EntityCategory.DIAGNOSTIC,
-    ),
-    E3DCSensorEntityDescription(
-        key="bat-measured-resistance",
-        translation_key="bat-measured-resistance",
-        icon="mdi:resistor",
-        native_unit_of_measurement="Ω",
-        state_class=SensorStateClass.MEASUREMENT,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
-        suggested_display_precision=3,
     ),
     # ── EMS extended sensors ─────────────────────────────────────────
     E3DCSensorEntityDescription(
@@ -1977,6 +1968,14 @@ class E3DCSensor(CoordinatorEntity, SensorEntity):
         )
 
     @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return optional attributes provided by the coordinator."""
+        attrs = self.coordinator.data.get(
+            f"{self.entity_description.key}-attributes"
+        )
+        return attrs if isinstance(attrs, dict) else None
+
+    @property
     def device_info(self) -> DeviceInfo:
         """Return the device information."""
         return self._deviceInfo
@@ -1987,4 +1986,5 @@ class E3DCSensor(CoordinatorEntity, SensorEntity):
         if self.entity_description.icons.get(value) is not None:
             return self.entity_description.icons.get(value)
 
-        return None
+        # Fall back to the static icon for unmapped values.
+        return self.entity_description.icon

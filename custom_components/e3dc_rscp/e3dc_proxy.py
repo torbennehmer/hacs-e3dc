@@ -1195,6 +1195,45 @@ class E3DCProxy:
         except (TypeError, ValueError):
             return None
 
+    # ── Switch state read-back ──────────────────────────────────────────
+
+    @e3dc_call
+    def get_balanced_phases(self) -> Any:
+        """Get the balanced-phases flag."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_BALANCED_PHASES, keepAlive=True
+        )
+
+    @e3dc_call
+    def get_error_buzzer_enabled(self) -> Any:
+        """Get the error buzzer flag."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_ERROR_BUZZER_ENABLED, keepAlive=True
+        )
+
+    @e3dc_call
+    def get_battery_training_mode(self) -> Any:
+        """Get the battery training-mode flag of the first battery."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.BAT_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.BAT_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.BAT_REQ_TRAINING_MODE, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        return rscpFindTagIndex(req, RscpTag.BAT_TRAINING_MODE)
+
+    @e3dc_call
+    def get_pvi_device_silence(self) -> Any:
+        """Get the PVI device-silence flag of the first inverter."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.PVI_REQ_DEVICE_SILENCE, keepAlive=True
+        )
+
     # ── EMS controls ────────────────────────────────────────────────────
 
     @e3dc_call
