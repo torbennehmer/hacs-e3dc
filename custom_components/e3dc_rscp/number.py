@@ -24,6 +24,16 @@ from .coordinator import E3DCCoordinator
 _LOGGER = logging.getLogger(__name__)
 
 
+# Maps optional capabilities to the number keys they gate.
+_NUMBER_CAPABILITY_KEYS: dict[str, str] = {
+    "ems-ep-reserve": "ep_reserve",
+    "ems-peak-shaving-power": "peak_shaving",
+    "ems-max-fuse-power": "max_fuse_power",
+    "ems-connected-power": "connected_power",
+    "ems-ep-delay": "ep_delay",
+}
+
+
 @dataclass(slots=True, frozen=True)
 class E3DCNumberEntityDescription(NumberEntityDescription):
     """Derived helper for advanced configs."""
@@ -60,10 +70,92 @@ async def async_setup_entry(
                 coordinator.async_set_battery_wallbox_discharge_limit(int(value))
             ),
         ),
+        E3DCNumberEntityDescription(
+            key="ems-ep-reserve",
+            translation_key="ems-ep-reserve",
+            icon="mdi:battery-lock",
+            native_min_value=0,
+            native_max_value=20000,
+            native_step=100,
+            entity_category=EntityCategory.CONFIG,
+            native_unit_of_measurement="Wh",
+            async_set_native_value_action=lambda coordinator, value: (
+                coordinator.async_set_ep_reserve(int(value))
+            ),
+        ),
+        E3DCNumberEntityDescription(
+            key="ems-peak-shaving-power",
+            translation_key="ems-peak-shaving-power",
+            icon="mdi:chart-bell-curve",
+            native_min_value=0,
+            native_max_value=30000,
+            native_step=100,
+            entity_category=EntityCategory.CONFIG,
+            native_unit_of_measurement="W",
+            async_set_native_value_action=lambda coordinator, value: (
+                coordinator.async_set_peak_shaving_power(int(value))
+            ),
+        ),
+        E3DCNumberEntityDescription(
+            key="ems-max-fuse-power",
+            translation_key="ems-max-fuse-power",
+            icon="mdi:fuse",
+            native_min_value=0,
+            native_max_value=100000,
+            native_step=100,
+            entity_category=EntityCategory.CONFIG,
+            native_unit_of_measurement="W",
+            async_set_native_value_action=lambda coordinator, value: (
+                coordinator.async_set_max_fuse_power(int(value))
+            ),
+        ),
+        E3DCNumberEntityDescription(
+            key="ems-connected-power",
+            translation_key="ems-connected-power",
+            icon="mdi:power-plug",
+            native_min_value=0,
+            native_max_value=100000,
+            native_step=100,
+            entity_category=EntityCategory.CONFIG,
+            native_unit_of_measurement="W",
+            async_set_native_value_action=lambda coordinator, value: (
+                coordinator.async_set_connected_power(int(value))
+            ),
+        ),
+        E3DCNumberEntityDescription(
+            key="ems-ep-delay",
+            translation_key="ems-ep-delay",
+            icon="mdi:timer-outline",
+            native_min_value=0,
+            native_max_value=3600,
+            native_step=1,
+            entity_category=EntityCategory.CONFIG,
+            native_unit_of_measurement="s",
+            async_set_native_value_action=lambda coordinator, value: (
+                coordinator.async_set_ep_delay(int(value))
+            ),
+        ),
+        E3DCNumberEntityDescription(
+            key="pvi-derate-to-power",
+            translation_key="pvi-derate-to-power",
+            icon="mdi:solar-power",
+            native_min_value=0,
+            native_max_value=20000,
+            native_step=100,
+            entity_category=EntityCategory.CONFIG,
+            native_unit_of_measurement="W",
+            async_set_native_value_action=lambda coordinator, value: (
+                coordinator.async_set_pvi_derate_to_power(int(value))
+            ),
+        ),
         # Wallbox-specific numbers are still added per wallbox below
     )
 
     for description in NUMBER_DESCRIPTIONS:
+        # Only create numbers for optional features the device supports.
+        cap = _NUMBER_CAPABILITY_KEYS.get(description.key)
+        if cap is not None and not coordinator.has_capability(cap):
+            continue
         if getattr(description, "enabling_depends_on_wallbox", False):
             desc = replace(
                 description, entity_registry_enabled_default=wallboxes_present
