@@ -74,7 +74,7 @@ async def async_setup_entry(
 
     # Add Number descriptions for wallboxes
     for wallbox in coordinator.wallboxes:
-        unique_id = list(wallbox["deviceInfo"]["identifiers"])[0][1]
+        unique_id = wallbox["key"]
         wallbox_key = wallbox["key"]
 
         wallbox_charge_current_limit_description = E3DCNumberEntityDescription(

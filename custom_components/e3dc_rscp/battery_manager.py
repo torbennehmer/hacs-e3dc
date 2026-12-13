@@ -35,6 +35,7 @@ class E3DCBattery(TypedDict):
     packIndex: int
     dcbIndex: int
     key: str
+    uniqueId: str
     deviceInfo: DeviceInfo
     hasDeviceReportedSoh: bool  # Whether device provides SoH value
 
@@ -282,6 +283,7 @@ class E3DCBatteryManager:
                         "packIndex": pack_index,
                         "dcbIndex": dcb_index,
                         "key": battery_key,
+                        "uniqueId": unique_id,
                         "deviceInfo": deviceInfo,
                         "hasDeviceReportedSoh": has_device_soh,
                     }

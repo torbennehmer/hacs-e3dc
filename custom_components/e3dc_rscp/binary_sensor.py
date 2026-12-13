@@ -255,15 +255,7 @@ async def async_setup_entry(
     for wallbox in coordinator.wallboxes:
         # Get the UID & Key for the given wallbox
         device_info = wallbox["deviceInfo"]
-        identifiers = device_info.get("identifiers")
-        if not identifiers:
-            _LOGGER.warning(
-                "Wallbox deviceInfo has no identifiers, skipping wallbox %s (key: %s)",
-                wallbox["index"],
-                wallbox["key"],
-            )
-            continue
-        unique_id = next(iter(identifiers))[1]
+        unique_id = wallbox["key"]
         wallbox_key = wallbox["key"]
 
         wallbox_sun_mode_description = E3DCBinarySensorEntityDescription(

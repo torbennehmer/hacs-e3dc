@@ -193,7 +193,7 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._hub_device_id = async_register_device(
             self.hass,
             self.config_entry.entry_id,
-            cast(dict[str, Any], self.device_info()),
+            self.device_info(),
         )
 
         await self._load_timezone_settings()
