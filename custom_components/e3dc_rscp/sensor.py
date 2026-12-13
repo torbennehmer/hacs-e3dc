@@ -1191,7 +1191,7 @@ async def async_setup_entry(
     # Create battery module sensors after pack sensors
     # This ensures pack devices exist before modules reference them via via_device_id
     for battery in coordinator.batteries:
-        unique_id = list(battery["deviceInfo"]["identifiers"])[0][1]
+        unique_id = battery["uniqueId"]
         battery_key = battery["key"]
 
         # Create raw sensors
@@ -1242,7 +1242,7 @@ async def async_setup_entry(
 
     for wallbox in coordinator.wallboxes:
         # Get the UID & Key for the given wallbox
-        unique_id = list(wallbox["deviceInfo"]["identifiers"])[0][1]
+        unique_id = wallbox["key"]
         wallbox_key = wallbox["key"]
 
         wallbox_app_software_description = E3DCSensorEntityDescription(
