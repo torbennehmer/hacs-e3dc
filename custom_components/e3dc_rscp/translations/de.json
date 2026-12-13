@@ -452,6 +452,15 @@
             "pvi-temperature": {
                 "name": "Wechselrichter Temperatur {sensor}"
             },
+            "powermeter-phase": {
+                "name": "{meter} L{phase}"
+            },
+            "powermeter-voltage-phase": {
+                "name": "{meter} L{phase} Spannung"
+            },
+            "powermeter-energy-phase": {
+                "name": "{meter} L{phase} Energie"
+            },
             "grid-energy-l1": {
                 "name": "Netzenergie L1"
             },

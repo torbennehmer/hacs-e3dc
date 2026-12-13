@@ -539,10 +539,16 @@ class E3DCProxy:
                 result[config["key"] + "-total"] = sign * sum(
                     float(energy.get(phase) or 0) for phase in phases
                 )
+                voltage = meter.get("voltage") or {}
                 for phase in phases:
                     additional[phase] += power[phase]
                     raw = energy.get(phase)
                     key = phase.lower()
+                    result[f"{config['key']}-{key}"] = power[phase]
+                    raw_voltage = voltage.get(phase)
+                    result[f"{config['key']}-voltage-{key}"] = (
+                        None if raw_voltage is None else float(raw_voltage)
+                    )
                     result[f"{config['key']}-energy-{key}"] = (
                         None if raw is None else sign * float(raw)
                     )
