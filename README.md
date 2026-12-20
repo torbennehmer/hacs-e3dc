@@ -37,6 +37,13 @@ code.
     - [Password limitations](#password-limitations)
     - [Network restriction](#network-restriction)
   - [Unsupported features configuration schemes](#unsupported-features-configuration-schemes)
+- [Available Entities (Monitoring)](#available-entities-monitoring)
+  - [DC/DC Converter](#dcdc-converter)
+  - [PV Inverter Extended](#pv-inverter-extended)
+  - [Battery Extended](#battery-extended)
+  - [System Info Extended](#system-info-extended)
+  - [EMS Extended](#ems-extended)
+  - [Wallbox Diagnostics and Per-Phase Metering](#wallbox-diagnostics-and-per-phase-metering)
 - [Actions](#actions)
   - [Set power limits](#set-power-limits)
   - [Clear current power limits](#clear-current-power-limits)
@@ -186,6 +193,109 @@ tcp:
 Currently, the following features of pye3dc are not supported:
 
 - Web Connections
+
+## Available Entities (Monitoring)
+
+This release adds read-only monitoring entities. Optional features are probed
+once at startup using RSCP capability probes. Entities are only created when the
+connected E3DC model reports the corresponding feature. Capability probe
+results never delete existing entity registry entries, so renames and area
+assignments survive a temporary probe failure. Only entity definitions that
+were explicitly removed from the integration (for example obsolete entities
+from earlier revisions) are cleaned up from the entity registry. Slow-changing
+and static values are polled less frequently: network configuration is read
+once at startup, added monitoring values (DC/DC, inverter power, cell voltages,
+wallbox diagnostics/phases, server/BPM status) every 60 seconds, and
+configuration values, energy counters and filesystem/update info every
+5 minutes. Core power metrics keep their normal scan interval.
+
+### DC/DC Converter
+
+All DC/DC sensors are diagnostic entities.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| DC/DC converter state | — | yes | Current state (e.g. `IDLE`) |
+| DC/DC converter substate | — | no | Detailed substate |
+| DC/DC converter battery voltage | V | no | Battery-side voltage |
+| DC/DC converter DC link voltage | V | no | DC link (intermediate circuit) voltage |
+| DC/DC converter battery current | A | no | Battery-side current |
+| DC/DC converter DC link current | A | no | DC link current |
+| DC/DC converter battery power | W | no | Battery-side power |
+| DC/DC converter DC link power | W | no | DC link power |
+
+### PV Inverter Extended
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Inverter grid connected | — | yes | Whether the inverter is on-grid (binary sensor) |
+| Inverter last error | — | yes | Decoded error status (`ok` when error bit field is zero); attributes contain `raw`, `error_counter`, `error_status` and `error_active` |
+| Inverter apparent power L1–L3 | VA | no | Per-phase apparent power |
+| Inverter reactive power L1–L3 | var | no | Per-phase reactive power |
+| Inverter AC energy L1–L3 | kWh | no | Total AC energy per phase |
+
+### Battery Extended
+
+Cell voltages and BPM status are polled every 60 seconds.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Max cell voltage | V | yes | Highest individual cell voltage |
+| Min cell voltage | V | yes | Lowest individual cell voltage |
+| Battery BPM status | — | no | Battery power management status code |
+
+### System Info Extended
+
+Network configuration is read once during startup and not polled again.
+Server/reboot status is polled every minute, filesystem usage and update status
+every 5 minutes.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Filesystem usage | % | yes | Storage space used |
+| Filesystem size | — | no | Total filesystem size |
+| IP address | — | no | Device IP address |
+| Update status | — | no | Firmware update status |
+| Server online | — | no | E3DC portal connection status (binary sensor) |
+| System rebooting | — | no | Whether a reboot is in progress (binary sensor) |
+
+### EMS Extended
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Remaining charge power | W | yes | Available battery charge headroom |
+| Remaining discharge power | W | yes | Available battery discharge headroom |
+| Used charge limit | W | no | Currently active charge power limit |
+| Used discharge limit | W | no | Currently active discharge power limit |
+| Generator active | — | no | Generator state (binary sensor) |
+| Emergency power reserve | Wh | no | Emergency power reserve (read-only) |
+| Peak shaving power limit | W | no | Peak shaving limit (read-only) |
+| Maximum fuse power | W | no | Maximum fuse power setting (read-only) |
+| Connected power | W | no | Connected power setting (read-only) |
+| Emergency power delay | s | no | Delay before emergency power activates (read-only) |
+
+### Wallbox Diagnostics and Per-Phase Metering
+
+Per-wallbox diagnostic sensors are only created when the wallbox answers the
+diagnostics tags. All are disabled by default.
+
+| Entity | Unit | Description |
+|--------|------|-------------|
+| Diagnostic errors | — | Wallbox error flags |
+| Diagnostic warnings | — | Wallbox warning flags |
+| Temperature 1 | °C | First temperature sensor |
+| Temperature 2 | °C | Second temperature sensor |
+
+When the wallbox provides its own phase meters (`WB_REQ_PM_*`), per-phase
+sensors are created. These show the physical power on each conductor and
+complement the existing `consumption-net`/`-sun` sensors which split power by
+source.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Power L1 / L2 / L3 | W | yes | Per-phase charging power |
+| Energy L1 / L2 / L3 | kWh | no | Per-phase energy counter |
+| Active phases | — | no | Active-phase bitmask (`7` = all three phases) |
 
 ## Actions
 

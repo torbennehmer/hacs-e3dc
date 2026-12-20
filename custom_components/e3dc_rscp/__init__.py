@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Final
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -52,6 +52,42 @@ _DEFAULT_ENABLE_TRANSLATION_KEYS = frozenset(
         "pset-powersaving-enabled",
     }
 )
+
+# Entity definitions that were shipped in earlier PR revisions and later
+# removed. These are cleaned up purely by definition/domain, never based on
+# capability probe results, so renamed entities and areas stay untouched.
+_REMOVED_ENTITY_KEYS_BY_DOMAIN: Final[dict[str, frozenset[str]]] = {
+    "sensor": frozenset({"bat-measured-resistance"}),
+    "number": frozenset({"ems-max-fuse-power", "ems-connected-power"}),
+    # Removed again because the RSCP response is a container and cannot be
+    # represented reliably as a boolean overload flag.
+    "binary_sensor": frozenset({"ems-ep-overload"}),
+}
+
+
+async def _async_cleanup_removed_definitions(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> None:
+    """Remove registry entries for entity definitions no longer in the code."""
+    ent_reg = er.async_get(hass)
+    for entity_entry in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        if entity_entry.platform != DOMAIN:
+            continue
+        domain = entity_entry.entity_id.partition(".")[0]
+        removed_keys = _REMOVED_ENTITY_KEYS_BY_DOMAIN.get(domain)
+        if not removed_keys:
+            continue
+        translation_key = getattr(entity_entry, "translation_key", None)
+        unique_id = entity_entry.unique_id or ""
+        if translation_key in removed_keys or any(
+            unique_id.endswith(f"_{key}") for key in removed_keys
+        ):
+            _LOGGER.info(
+                "Removing obsolete entity %s (%s)",
+                entity_entry.entity_id,
+                translation_key or unique_id,
+            )
+            ent_reg.async_remove(entity_entry.entity_id)
 
 
 def _is_disabled_by_integration(entity_entry: Any) -> bool:
@@ -146,9 +182,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_identify_farm(hass)
     await coordinator.async_identify_sgready()
     await coordinator.async_identify_wallboxes(hass)
+    await coordinator.async_detect_wallbox_capabilities()
     await coordinator.async_identify_batteries(hass)
     await _async_enable_additional_production_if_present(hass, entry, coordinator)
     await _async_enable_default_plant_entities(hass, entry)
+    await _async_cleanup_removed_definitions(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_setup_services(hass)
 
