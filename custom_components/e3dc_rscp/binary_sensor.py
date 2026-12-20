@@ -34,6 +34,7 @@ class E3DCBinarySensorEntityDescription(BinarySensorEntityDescription):
 
 _CAPABILITY_BINARY_SENSOR_KEYS: dict[str, tuple[str, ...]] = {
     "sys_server": ("sys-server-online", "sys-system-rebooting"),
+    "generator": ("ems-generator-state",),
 }
 
 
@@ -270,6 +271,16 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
         on_icon="mdi:restart-alert",
         off_icon="mdi:restart",
         entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    # ── EMS binary sensors ───────────────────────────────────────────
+    E3DCBinarySensorEntityDescription(
+        key="ems-generator-state",
+        translation_key="ems-generator-state",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        on_icon="mdi:engine",
+        off_icon="mdi:engine-off",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
     ),
 )
 
