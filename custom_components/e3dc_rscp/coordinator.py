@@ -844,21 +844,19 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._timezone_offset = tz_offset
 
     def _get_db_data_day_timestamp(self) -> int:
-        """Get the local start-of-day timestamp for DB Query, needs some tweaking."""
+        """Get the start-of-day timestamp for the daily DB query."""
         today: datetime = start_of_local_day()
         today_ts: int = int(as_timestamp(today))
         _LOGGER.debug(
-            "Midnight is %s, DB query timestamp is %s, applied offset: %s",
+            "Local midnight is %s, DB query timestamp is %s (device timezone offset: %s)",
             today,
             today_ts,
             self._timezone_offset,
         )
-        # tz_hass: pytz.timezone = pytz.timezone("Europe/Berlin")
-        # today: datetime = datetime.now(tz_hass).replace(hour=0, minute=0, second=0, microsecond=0)
-        # today_ts: int = today.timestamp()
-        # Move to local time, the Timestamp needed by the E3DC DB queries are
-        # not in UTC as they should be.
-        today_ts += self._timezone_offset
+        # start_of_local_day() already represents local midnight as a proper
+        # UTC epoch. Adding the timezone offset again produced a timestamp in
+        # the future shortly after midnight for timezones east of UTC, causing
+        # the E3DC to reject the daily query with a communication error.
         return today_ts
 
     def device_info(self) -> DeviceInfo:
