@@ -922,6 +922,21 @@
           "on": "Blocked",
           "off": "Allowed"
         }
+      },
+      "ems-ep-wallbox-allow": {
+        "name": "Wallbox during emergency power"
+      },
+      "ems-error-buzzer": {
+        "name": "Error buzzer"
+      },
+      "pvi-device-silence": {
+        "name": "Inverter silent mode"
+      },
+      "bat-training-mode": {
+        "name": "Battery training mode"
+      },
+      "wallbox-auto-phase-switch": {
+        "name": "Auto phase switch"
       }
     },
     "button": {
@@ -930,6 +945,33 @@
       },
       "wallbox-toggle-wallbox-phases": {
         "name": "Toggle phases"
+      },
+      "start-emergency-power-test": {
+        "name": "Start emergency power test"
+      },
+      "confirm-errors": {
+        "name": "Confirm errors"
+      },
+      "restart-application": {
+        "name": "Restart application"
+      },
+      "wallbox-abort-charging": {
+        "name": "Abort charging"
+      },
+      "system-reboot": {
+        "name": "System reboot"
+      },
+      "pvi-self-test": {
+        "name": "Inverter self-test"
+      },
+      "discharge-until-empty": {
+        "name": "Discharge battery until empty"
+      },
+      "dcdc-idle": {
+        "name": "Set DC/DC to idle"
+      },
+      "wallbox-charge-full": {
+        "name": "Charge until full"
       }
     },
     "number": {
@@ -938,6 +980,48 @@
       },
       "battery-wallbox-discharge-limit": {
         "name": "Battery-to-Wallbox SOC limit"
+      },
+      "ems-ep-reserve": {
+        "name": "Emergency power reserve"
+      },
+      "ems-peak-shaving-power": {
+        "name": "Peak shaving power limit"
+      },
+      "ems-ep-delay": {
+        "name": "Emergency power delay"
+      },
+      "pvi-derate-to-power": {
+        "name": "Inverter power limit"
+      }
+    },
+    "select": {
+      "ems-regulator-mode": {
+        "name": "Regulator mode",
+        "state": {
+          "0": "Mode 0",
+          "1": "Mode 1",
+          "2": "Mode 2",
+          "3": "Mode 3",
+          "4": "Mode 4",
+          "5": "Mode 5",
+          "6": "Mode 6",
+          "7": "Mode 7"
+        }
+      },
+      "ems-regulator-strategy": {
+        "name": "Regulator strategy",
+        "state": {
+          "0": "Strategy 0",
+          "1": "Strategy 1",
+          "2": "Strategy 2"
+        }
+      },
+      "ems-generator-mode": {
+        "name": "Generator mode",
+        "state": {
+          "1": "Stop generator (normal operation)",
+          "2": "Manual generator start"
+        }
       }
     }
   },

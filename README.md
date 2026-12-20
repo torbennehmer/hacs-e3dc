@@ -37,6 +37,19 @@ code.
     - [Password limitations](#password-limitations)
     - [Network restriction](#network-restriction)
   - [Unsupported features configuration schemes](#unsupported-features-configuration-schemes)
+- [Available Entities (Monitoring)](#available-entities-monitoring)
+  - [DC/DC Converter](#dcdc-converter)
+  - [PV Inverter Extended](#pv-inverter-extended)
+  - [Battery Extended](#battery-extended)
+  - [System Info Extended](#system-info-extended)
+  - [EMS Extended](#ems-extended)
+  - [Wallbox Diagnostics and Per-Phase Metering](#wallbox-diagnostics-and-per-phase-metering)
+- [Configuration Controls](#configuration-controls)
+  - [Numbers](#numbers)
+  - [Switches](#switches)
+  - [Selects](#selects)
+  - [Buttons](#buttons)
+
 - [Actions](#actions)
   - [Set power limits](#set-power-limits)
   - [Clear current power limits](#clear-current-power-limits)
@@ -284,6 +297,63 @@ disabled by default.
 | Power L1 / L2 / L3 | W | no | Per-phase charging power |
 | Energy L1 / L2 / L3 | kWh | no | Per-phase energy counter |
 | Active phases | — | no | Active-phase bitmask (`7` = all three phases) |
+
+## Configuration Controls
+
+This release adds configuration entities that write settings to the E3DC.
+All writes use the RSCP data type defined by the protocol and every entity waits
+for the command result: failed writes raise a `HomeAssistantError` surfaced in
+the UI and never optimistically show the new value before the device accepted
+it. Values that are not readable from the device stay unknown until they are
+written and are documented below.
+
+### Numbers
+
+| Entity | Range | Unit | Enabled by default | Description |
+|--------|-------|------|--------------------|-------------|
+| Emergency power reserve | 0–20000 | Wh | yes | Battery charge reserved for backup power |
+| Peak shaving power limit | 0–30000 | W | yes | Maximum grid draw limit |
+| Emergency power delay | 0–255 | s | yes | Backup power activation delay (`UChar8`) |
+| Inverter power limit | 0–20000 | W | no | PV inverter power cap (write-only, no read-back tag) |
+
+Maximum fuse power and connected power are **not** writable entities; they
+are provided as read-only monitoring sensors (disabled by default) because
+they are installer settings.
+
+### Switches
+
+| Switch | Enabled by default | Description |
+|--------|--------------------|-------------|
+| Wallbox during emergency power | wallbox present | Allow wallbox charging during backup power |
+| Error buzzer | no | Audible error alarm on/off |
+| Inverter silent mode | no | Suppress inverter relay clicking |
+| Battery training mode | no | Battery calibration/training mode |
+| Auto phase switch | no | Automatic 1/3-phase wallbox switching (per wallbox) |
+
+Switch states are read back on the slow polling interval (5 minutes) and
+updated immediately after a successful write.
+
+### Selects
+
+Select options are translated into readable labels. Regulator mode options
+are derived from the device's supported-modes bitmask when available.
+
+| Select | Options | Description |
+|--------|---------|-------------|
+| Regulator mode | device-specific (0, 1, 2) | EMS regulator operating mode |
+| Regulator strategy | 0, 1, 2 | EMS regulation strategy |
+| Generator mode | 1 = stop/normal operation, 2 = manual start | Generator control (write-only, no read-back tag) |
+
+### Buttons
+
+Low-risk one-shot commands. All other system actions follow in a separate PR.
+
+| Button | Enabled by default | Description |
+|--------|--------------------|-------------|
+| Start emergency power test | yes | Triggers a controlled off-grid test of the backup power system |
+| Confirm errors | yes | Acknowledges currently pending system errors |
+| Restart application | no | Reloads the E3DC application without OS reboot |
+| Abort charging | yes | Stops an active wallbox charging session (per wallbox) |
 
 ## Actions
 

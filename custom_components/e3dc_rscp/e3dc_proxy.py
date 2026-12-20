@@ -108,6 +108,106 @@ def e3dc_call(func) -> Callable[..., Any]:
     return wrapper_handle_e3dc_ex
 
 
+def _tag_name(tag: Any) -> str:
+    """Return the comparable name of an RSCP tag enum or string."""
+    return getattr(tag, "name", str(tag))
+
+
+def _is_positive_ack(value: Any) -> bool:
+    """Return True for boolean/int success flags returned by write commands."""
+    if isinstance(value, bool):
+        return value
+    return isinstance(value, int) and value == 1
+
+
+def _write_values_equal(actual: Any, expected: Any) -> bool:
+    """Compare an RSCP write response value with the requested value."""
+    if isinstance(actual, bool) or isinstance(expected, bool):
+        if actual in (0, 1, False, True) and expected in (0, 1, False, True):
+            return bool(actual) == bool(expected)
+        return False
+    if isinstance(actual, (int, float)) and isinstance(expected, (int, float)):
+        actual_value = float(actual)
+        expected_value = float(expected)
+        tolerance = max(0.01, abs(expected_value) * 1e-5)
+        return abs(actual_value - expected_value) <= tolerance
+    return actual == expected
+
+
+def _find_nested_value(payload: Any, tag: RscpTag) -> tuple[bool, Any]:
+    """Find a tag in a (possibly nested) RSCP container response."""
+    if isinstance(payload, (list, tuple)):
+        for item in payload:
+            if not isinstance(item, (list, tuple)) or len(item) < 3:
+                continue
+            if _tag_name(item[0]) == _tag_name(tag):
+                return True, item[2]
+            found, value = _find_nested_value(item[2], tag)
+            if found:
+                return True, value
+    return False, None
+
+
+def _is_container_value(value: Any) -> bool:
+    """Return True for decoded RSCP container payloads."""
+    return isinstance(value, (list, tuple)) and not isinstance(value, (str, bytes))
+
+
+def _validate_write_response(
+    result: Any,
+    response_tags: tuple[RscpTag, ...],
+    expected_value: Any,
+    description: str,
+    *,
+    allow_none: bool = False,
+) -> None:
+    """Raise when a device response does not acknowledge the requested write."""
+    if not isinstance(result, tuple) or len(result) < 3:
+        return
+
+    tag, payload = result[0], result[2]
+    found = False
+    value: Any = None
+
+    if any(_tag_name(tag) == _tag_name(expected) for expected in response_tags):
+        if _is_container_value(payload):
+            for expected in response_tags:
+                nested_found, nested_value = _find_nested_value(payload, expected)
+                if nested_found:
+                    found, value = True, nested_value
+                    break
+            if not found:
+                found, value = True, payload
+        else:
+            found, value = True, payload
+    elif _is_container_value(payload):
+        for expected in response_tags:
+            nested_found, nested_value = _find_nested_value(payload, expected)
+            if nested_found:
+                found, value = True, nested_value
+                break
+        if not found:
+            raise HomeAssistantError(
+                f"Device rejected command to {description} "
+                f"(missing acknowledgement tag in {payload!r})"
+            )
+
+    if not found:
+        raise HomeAssistantError(
+            f"Device rejected command to {description} "
+            f"(unexpected response tag {_tag_name(tag)})"
+        )
+
+    if value is None and allow_none:
+        return
+    if _is_positive_ack(value) or _write_values_equal(value, expected_value):
+        return
+    raise HomeAssistantError(
+        f"Device rejected command to {description} "
+        f"(got {value!r}, expected {expected_value!r})"
+    )
+
+
 class E3DCProxy:
     """Proxies requests to pye3dc, takes care of error and async handling."""
 
@@ -1389,3 +1489,376 @@ class E3DCProxy:
         )
 
         return rscpFindTag(data, RscpTag.INFO_IP_ADDRESS)[2]
+
+    # ── Configuration read-back values ──────────────────────────────────
+
+    @e3dc_call
+    def get_error_buzzer_enabled(self) -> Any:
+        """Get the error buzzer flag."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_ERROR_BUZZER_ENABLED, keepAlive=True
+        )
+
+    @e3dc_call
+    def get_battery_training_mode(self) -> Any:
+        """Get the battery training-mode flag of the first battery."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.BAT_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.BAT_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.BAT_REQ_TRAINING_MODE, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        return rscpFindTagIndex(req, RscpTag.BAT_TRAINING_MODE)
+
+    @e3dc_call
+    def get_pvi_device_silence(self) -> Any:
+        """Get the PVI device-silence flag of the first inverter."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.PVI_REQ_DEVICE_SILENCE, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        return rscpFindTagIndex(req, RscpTag.PVI_DEVICE_SILENCE)
+
+    @e3dc_call
+    def get_ep_wallbox_allow(self) -> Any:
+        """Get whether wallbox is allowed during emergency power."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_EP_WALLBOX_ALLOW, keepAlive=True
+        )
+
+    @e3dc_call
+    def get_regulator_mode(self) -> Any:
+        """Get the regulator mode."""
+        return self.e3dc.sendRequestTag(RscpTag.EMS_REQ_REGULATOR_MODE, keepAlive=True)
+
+    @e3dc_call
+    def get_supported_regulator_modes(self) -> Any:
+        """Get the bitmask of supported regulator modes."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_SUPPORTED_REGULATOR_MODES, keepAlive=True
+        )
+
+    @e3dc_call
+    def get_regulator_strategy(self) -> Any:
+        """Get the regulator strategy."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_REGULATOR_STRATEGY, keepAlive=True
+        )
+
+    @e3dc_call
+    def get_wallbox_auto_phase_switch(self, wallbox_index: int) -> Any:
+        """Get whether automatic phase switching is enabled for a wallbox."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.WB_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.WB_INDEX, RscpType.UChar8, wallbox_index),
+                    (RscpTag.WB_REQ_AUTO_PHASE_SWITCH_ENABLED, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        return rscpFindTagIndex(req, RscpTag.WB_AUTO_PHASE_SWITCH_ENABLED)
+
+    # ── Configuration setters ───────────────────────────────────────────
+
+    @e3dc_call
+    def set_ep_reserve(self, reserve_w: int) -> None:
+        """Set emergency power reserve in watt-hours."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.SE_REQ_SET_EP_RESERVE,
+                RscpType.Container,
+                [
+                    (RscpTag.SE_PARAM_INDEX, RscpType.Uint32, 0),
+                    (
+                        RscpTag.SE_PARAM_EP_RESERVE_W,
+                        RscpType.Float32,
+                        float(reserve_w),
+                    ),
+                ],
+            ),
+            keepAlive=True,
+        )
+        value = rscpFindTagIndex(result, RscpTag.SE_PARAM_EP_RESERVE_W)
+        if value is True:
+            return
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise HomeAssistantError(
+                f"Device rejected command to set emergency power reserve: {result!r}"
+            )
+
+    @e3dc_call
+    def set_peak_shaving_power(self, power: int) -> None:
+        """Set peak shaving power limit."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_PEAK_SHAVING_POWER, RscpType.Uint32, power),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.EMS_SET_PEAK_SHAVING_POWER,),
+            power,
+            "set peak shaving power",
+        )
+
+    @e3dc_call
+    def set_ep_delay(self, delay: int) -> None:
+        """Set the emergency power delay in seconds."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_EP_DELAY, RscpType.UChar8, delay),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.EMS_SET_EP_DELAY,),
+            delay,
+            "set emergency power delay",
+        )
+
+    @e3dc_call
+    def set_regulator_mode(self, mode: int) -> None:
+        """Set the regulator mode."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_REGULATOR_MODE, RscpType.Uint32, mode),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.EMS_SET_REGULATOR_MODE,),
+            mode,
+            "set regulator mode",
+        )
+
+    @e3dc_call
+    def set_regulator_strategy(self, strategy: int) -> None:
+        """Set the regulator strategy."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_REGULATOR_STRATEGY, RscpType.Uint32, strategy),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.EMS_SET_REGULATOR_STRATEGY,),
+            strategy,
+            "set regulator strategy",
+        )
+
+    @e3dc_call
+    def set_generator_mode(self, mode: int) -> None:
+        """Set the generator mode (1 = stop/normal operation, 2 = manual start)."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_GENERATOR_MODE, RscpType.Uint32, mode),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.EMS_SET_GENERATOR_MODE,),
+            mode,
+            "set generator mode",
+        )
+
+    @e3dc_call
+    def set_error_buzzer_enabled(self, enabled: bool) -> None:
+        """Enable or disable the error buzzer."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_ERROR_BUZZER_ENABLED, RscpType.Bool, enabled),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.EMS_SET_ERROR_BUZZER_ENABLED,),
+            enabled,
+            "set error buzzer",
+        )
+
+    @e3dc_call
+    def set_pvi_device_silence(self, silent: bool) -> None:
+        """Enable or disable PVI device silence (relay clicking)."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.PVI_REQ_SET_DEVICE_SILENCE, RscpType.Bool, silent),
+                ],
+            ),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.PVI_DEVICE_SILENCE,),
+            silent,
+            "set PVI device silence",
+        )
+
+    @e3dc_call
+    def set_battery_training_mode(self, enabled: bool) -> None:
+        """Enable or disable battery training mode."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.BAT_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.BAT_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.BAT_REQ_SET_TRAINING_MODE, RscpType.Bool, enabled),
+                ],
+            ),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.BAT_TRAINING_MODE,),
+            enabled,
+            "set battery training mode",
+        )
+
+    @e3dc_call
+    def set_ep_wallbox_allow(self, allow: bool) -> None:
+        """Set whether wallbox is allowed during emergency power."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_SET_EP_WALLBOX_ALLOW, RscpType.Bool, allow),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.EMS_SET_EP_WALLBOX_ALLOW,),
+            allow,
+            "set EP wallbox allow",
+        )
+
+    @e3dc_call
+    def set_wallbox_auto_phase_switch(self, enabled: bool, wallbox_index: int) -> None:
+        """Enable or disable automatic phase switching for a wallbox."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.WB_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.WB_INDEX, RscpType.UChar8, wallbox_index),
+                    (
+                        RscpTag.WB_REQ_SET_AUTO_PHASE_SWITCH_ENABLED,
+                        RscpType.Bool,
+                        enabled,
+                    ),
+                ],
+            ),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (
+                RscpTag.WB_AUTO_PHASE_SWITCH_ENABLED,
+                RscpTag.WB_SET_AUTO_PHASE_SWITCH_ENABLED,
+            ),
+            enabled,
+            "set wallbox auto phase switch",
+        )
+
+    @e3dc_call
+    def set_pvi_derate_to_power(self, power: int) -> None:
+        """Derate the PVI to a specific power limit."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.PVI_REQ_DERATE_TO_POWER, RscpType.Uint32, power),
+                ],
+            ),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.PVI_DERATE_TO_POWER,),
+            power,
+            "set PVI derate power",
+        )
+
+    # ── Low-risk actions ────────────────────────────────────────────────
+
+    @e3dc_call
+    def start_emergency_power_test(self) -> bool:
+        """Start an emergency power test."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_START_EMERGENCYPOWER_TEST, RscpType.Bool, True),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.EMS_START_EMERGENCYPOWER_TEST,),
+            True,
+            "start emergency power test",
+            allow_none=True,
+        )
+        return True
+
+    @e3dc_call
+    def confirm_errors(self) -> bool:
+        """Confirm/acknowledge all current errors."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_CONFIRM_ERRORS, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.EMS_CONFIRM_ERRORS,),
+            True,
+            "confirm errors",
+            allow_none=True,
+        )
+        return True
+
+    @e3dc_call
+    def abort_wallbox_charging(self, wallbox_index: int) -> bool:
+        """Abort an ongoing wallbox charging session."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.WB_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.WB_INDEX, RscpType.UChar8, wallbox_index),
+                    (RscpTag.WB_REQ_SET_ABORT_CHARGING, RscpType.Bool, True),
+                ],
+            ),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.WB_SET_ABORT_CHARGING, RscpTag.WB_ABORT_CHARGING),
+            True,
+            "abort wallbox charging",
+            allow_none=True,
+        )
+        return True
+
+    @e3dc_call
+    def restart_application(self) -> bool:
+        """Restart the E3DC application (no OS reboot)."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.SYS_REQ_RESTART_APPLICATION, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.SYS_RESTART_APPLICATION,),
+            True,
+            "restart application",
+            allow_none=True,
+        )
+        return True

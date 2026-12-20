@@ -11,6 +11,7 @@ from homeassistant.components.button import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -26,12 +27,34 @@ class E3DCButtonEntityDescription(ButtonEntityDescription):
     """Derived helper for advanced configs."""
 
     icon: str | None = None
-    async_press_action: (
-        Callable[[E3DCCoordinator], Coroutine[Any, Any, bool]] | None
-    ) = None
+    async_press_action: Callable[[E3DCCoordinator], Coroutine[Any, Any, Any]] | None = (
+        None
+    )
 
 
-BUTTONS: Final[tuple[E3DCButtonEntityDescription, ...]] = ()  # None yet
+BUTTONS: Final[tuple[E3DCButtonEntityDescription, ...]] = (
+    E3DCButtonEntityDescription(
+        key="start-emergency-power-test",
+        translation_key="start-emergency-power-test",
+        icon="mdi:home-lightning-bolt",
+        async_press_action=lambda coordinator: (
+            coordinator.async_start_emergency_power_test()
+        ),
+    ),
+    E3DCButtonEntityDescription(
+        key="confirm-errors",
+        translation_key="confirm-errors",
+        icon="mdi:check-circle",
+        async_press_action=lambda coordinator: coordinator.async_confirm_errors(),
+    ),
+    E3DCButtonEntityDescription(
+        key="restart-application",
+        translation_key="restart-application",
+        icon="mdi:reload",
+        entity_registry_enabled_default=False,
+        async_press_action=lambda coordinator: coordinator.async_restart_application(),
+    ),
+)
 
 
 async def async_setup_entry(
@@ -85,6 +108,23 @@ async def async_setup_entry(
             )
         )
 
+        wallbox_abort_charging_description = E3DCButtonEntityDescription(
+            key=f"{wallbox_key}-abort-charging",
+            translation_key="wallbox-abort-charging",
+            icon="mdi:stop-circle",
+            async_press_action=lambda coordinator, index=wallbox["index"]: (
+                coordinator.async_abort_wallbox_charging(index)
+            ),
+        )
+        entities.append(
+            E3DCButton(
+                coordinator,
+                wallbox_abort_charging_description,
+                unique_id,
+                device_info,
+            )
+        )
+
     async_add_entities(entities)
 
 
@@ -120,9 +160,13 @@ class E3DCButton(CoordinatorEntity, ButtonEntity):
         return self._attr_icon
 
     async def async_press(self, **kwargs: Any) -> None:
-        """Press the button asynchronnously."""
-        if self.entity_description.async_press_action is not None:
-            await self.entity_description.async_press_action(self.coordinator)
+        """Press the button and surface failures to Home Assistant."""
+        action = self.entity_description.async_press_action
+        if action is None:
+            return
+        result = await action(self.coordinator)
+        if result is False:
+            raise HomeAssistantError(f"Failed to press {self.entity_description.key}")
 
     @property
     def device_info(self) -> DeviceInfo:
