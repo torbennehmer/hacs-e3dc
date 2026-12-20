@@ -273,6 +273,22 @@ than the configured value.
 E3DC reports the used discharge limit as a negative value (for example
 `-6000 W` when the maximum discharge power is 6000 W).
 
+### Wallbox Diagnostics and Per-Phase Metering
+
+Per-wallbox diagnostic sensors are only created when the wallbox answers the
+diagnostics tags and per-phase sensors only when phase metering is supported.
+Optional wallbox values poll every 60 seconds. All new wallbox entities are
+disabled by default.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Diagnostic errors | — | no | Wallbox error flags |
+| Diagnostic warnings | — | no | Wallbox warning flags |
+| Temperature 1 | °C | no | First temperature sensor |
+| Temperature 2 | °C | no | Second temperature sensor |
+| Power L1 / L2 / L3 | W | no | Per-phase charging power |
+| Energy L1 / L2 / L3 | kWh | no | Per-phase energy counter |
+| Active phases | — | no | Active-phase bitmask (`7` = all three phases) |
 ## Actions
 
 The integration currently provides these actions to initiate more complex

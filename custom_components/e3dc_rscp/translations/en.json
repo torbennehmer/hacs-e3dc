@@ -360,6 +360,27 @@
             "ems-ep-delay": {
                 "name": "Emergency power delay"
             },
+            "wallbox-diag-errors": {
+                "name": "Diagnostic errors"
+            },
+            "wallbox-diag-warnings": {
+                "name": "Diagnostic warnings"
+            },
+            "wallbox-diag-temp-1": {
+                "name": "Temperature 1"
+            },
+            "wallbox-diag-temp-2": {
+                "name": "Temperature 2"
+            },
+            "wallbox-power-phase": {
+                "name": "Power L{phase}"
+            },
+            "wallbox-energy-phase": {
+                "name": "Energy L{phase}"
+            },
+            "wallbox-active-phases": {
+                "name": "Active phases"
+            },
             "dcdc-u-bat": {
                 "name": "DC/DC converter {index} battery voltage"
             },

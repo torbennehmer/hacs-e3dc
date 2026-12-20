@@ -224,6 +224,8 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._battery_indices: list[int] = []
         self._dcdc_indices: list[int] = []
         self._pvi_indices: list[int] = []
+        self._wallbox_capabilities: dict[int, dict[str, bool | None]] = {}
+        self._pending_wallbox_probes: dict[tuple[int, str], tuple[Any, Any]] = {}
 
         # Initialize battery manager
         self.battery_manager = E3DCBatteryManager(
@@ -523,9 +525,8 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_retry_unknown_capabilities(self) -> None:
         """Retry transient probe failures a bounded number of times."""
         if (
-            not self._pending_capability_probes
-            or time() < self._capability_retry_ready_at
-        ):
+            not self._pending_capability_probes and not self._pending_wallbox_probes
+        ) or time() < self._capability_retry_ready_at:
             return
 
         for name, func in list(self._pending_capability_probes.items()):
@@ -556,7 +557,44 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     name,
                 )
 
-        if self._pending_capability_probes:
+        for (wallbox_index, name), (
+            func,
+            validator,
+        ) in list(self._pending_wallbox_probes.items()):
+            result = await self._probe_wallbox_capability(
+                wallbox_index, name, func, validator
+            )
+            if result is None:
+                retry_key = f"wallbox:{wallbox_index}:{name}"
+                count = self._capability_retry_counts.get(retry_key, 0) + 1
+                self._capability_retry_counts[retry_key] = count
+                if count >= _MAX_CAPABILITY_RETRIES:
+                    self._pending_wallbox_probes.pop((wallbox_index, name), None)
+                    _LOGGER.debug(
+                        "Wallbox %s capability '%s' still unavailable after %s "
+                        "retries; giving up until the integration is reloaded",
+                        wallbox_index,
+                        name,
+                        count,
+                    )
+                else:
+                    _LOGGER.debug(
+                        "Wallbox %s capability '%s' still unavailable "
+                        "transiently, retrying later",
+                        wallbox_index,
+                        name,
+                    )
+                continue
+            self._pending_wallbox_probes.pop((wallbox_index, name), None)
+            if result is True:
+                _LOGGER.info(
+                    "Wallbox %s capability '%s' became available after startup; "
+                    "reload the integration to create its entities",
+                    wallbox_index,
+                    name,
+                )
+
+        if self._pending_capability_probes or self._pending_wallbox_probes:
             self._capability_retry_attempts += 1
             delay = min(
                 _CAPABILITY_RETRY_BASE_INTERVAL
@@ -564,6 +602,125 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 _MAX_CAPABILITY_RETRY_INTERVAL,
             )
             self._capability_retry_ready_at = time() + delay
+
+    async def _probe_wallbox_capability(
+        self,
+        wallbox_index: int,
+        name: str,
+        func: Any,
+        validator: Any,
+    ) -> bool | None:
+        """Run one single-attempt per-wallbox capability probe."""
+        try:
+            data = await self.hass.async_add_executor_job(func)
+        except E3DCFeatureUnsupportedError as ex:
+            _LOGGER.debug(
+                "Wallbox %s capability '%s' not supported: %s",
+                wallbox_index,
+                name,
+                ex,
+            )
+            result: bool | None = False
+        except HomeAssistantError as ex:
+            _LOGGER.debug(
+                "Wallbox %s capability '%s' failed transiently: %s",
+                wallbox_index,
+                name,
+                ex,
+            )
+            result = None
+        except Exception as ex:  # noqa: BLE001 - never fail setup on a probe
+            _LOGGER.debug(
+                "Wallbox %s capability probe '%s' failed: %s",
+                wallbox_index,
+                name,
+                ex,
+            )
+            result = None
+        else:
+            result = validator(data)
+        self._wallbox_capabilities.setdefault(wallbox_index, {})[name] = result
+        return result
+
+    async def async_detect_wallbox_capabilities(self) -> None:
+        """Detect optional capabilities separately for every wallbox."""
+        self._wallbox_capabilities = {}
+        self._pending_wallbox_probes = {}
+        if not self._wallboxes:
+            return
+
+        def _phases_valid(data: Any) -> bool:
+            if not isinstance(data, dict):
+                return False
+            return any(
+                isinstance(data.get(key), (int, float))
+                and not isinstance(data.get(key), bool)
+                and _capability_value_valid(data.get(key))
+                for key in (
+                    "power_l1",
+                    "power_l2",
+                    "power_l3",
+                    "energy_l1",
+                    "energy_l2",
+                    "energy_l3",
+                )
+            )
+
+        def _diag_valid(data: Any) -> bool:
+            if not isinstance(data, dict):
+                return False
+            return any(
+                _capability_value_valid(data.get(key))
+                for key in (
+                    "diag_errors",
+                    "diag_warnings",
+                    "diag_temp_1",
+                    "diag_temp_2",
+                )
+            )
+
+        for wallbox in self._wallboxes:
+            wallbox_index = wallbox["index"]
+            probe_specs = (
+                (
+                    "wallbox_phases",
+                    partial(
+                        self.proxy.get_wallbox_phase_data,
+                        wallbox_index,
+                        retries=0,
+                    ),
+                    _phases_valid,
+                ),
+                (
+                    "wallbox_diag",
+                    partial(
+                        self.proxy.get_wallbox_diagnostics,
+                        wallbox_index,
+                        retries=0,
+                    ),
+                    _diag_valid,
+                ),
+            )
+            for name, func, validator in probe_specs:
+                result = await self._probe_wallbox_capability(
+                    wallbox_index, name, func, validator
+                )
+                if result is None:
+                    self._pending_wallbox_probes[(wallbox_index, name)] = (
+                        func,
+                        validator,
+                    )
+
+        # Wallboxes are only known after the first refresh; ensure the next
+        # medium poll reads their optional data right away.
+        self._next_medium_update = 0
+        _LOGGER.debug(
+            "Detected per-wallbox capabilities: %s", self._wallbox_capabilities
+        )
+
+    def has_wallbox_capability(self, wallbox_index: int, name: str) -> bool:
+        """Return True if the given wallbox supports an optional feature."""
+        return self._wallbox_capabilities.get(wallbox_index, {}).get(name) is True
 
     def has_capability(self, name: str) -> bool:
         """Return True if the device supports the given optional feature."""
@@ -934,7 +1091,9 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._update_guard_wallboxsettings is False:
             if self.wallboxes:
                 _LOGGER.debug("Polling wallbox")
-                await self._load_and_process_wallbox_data()
+                await self._load_and_process_wallbox_data(
+                    include_optional=time() >= self._next_medium_update
+                )
             else:
                 _LOGGER.debug("Skipping wallbox poll, no wallboxes configured")
         else:
@@ -1557,7 +1716,9 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "wallbox-enforce-power-assignment"
         ]
 
-    async def _load_and_process_wallbox_data(self) -> None:
+    async def _load_and_process_wallbox_data(
+        self, include_optional: bool = False
+    ) -> None:
         """Load and process wallbox data to existing data."""
         await self._load_and_process_wallbox_ems_settings()
 
@@ -1593,6 +1754,51 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     formatted_key = "charging"
                 wallbox_key = wallbox["key"]
                 self._mydata[f"{wallbox_key}-{formatted_key}"] = value
+
+            wallbox_key = wallbox["key"]
+            if include_optional and self.has_wallbox_capability(
+                wallbox["index"], "wallbox_diag"
+            ):
+                try:
+                    diag_data: dict[str, Any] = await self.hass.async_add_executor_job(
+                        self.proxy.get_wallbox_diagnostics, wallbox["index"]
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"wallbox_diag_{wallbox['index']}",
+                        f"Failed to load wallbox {wallbox['index']} diagnostics",
+                        ex,
+                    )
+                else:
+                    self._mydata[f"{wallbox_key}-diag-errors"] = diag_data.get(
+                        "diag_errors"
+                    )
+                    self._mydata[f"{wallbox_key}-diag-warnings"] = diag_data.get(
+                        "diag_warnings"
+                    )
+                    self._mydata[f"{wallbox_key}-diag-temp-1"] = diag_data.get(
+                        "diag_temp_1"
+                    )
+                    self._mydata[f"{wallbox_key}-diag-temp-2"] = diag_data.get(
+                        "diag_temp_2"
+                    )
+
+            if include_optional and self.has_wallbox_capability(
+                wallbox["index"], "wallbox_phases"
+            ):
+                try:
+                    phase_data: dict[str, Any] = await self.hass.async_add_executor_job(
+                        self.proxy.get_wallbox_phase_data, wallbox["index"]
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"wallbox_phases_{wallbox['index']}",
+                        f"Failed to load wallbox {wallbox['index']} phase data",
+                        ex,
+                    )
+                else:
+                    for key, value in phase_data.items():
+                        self._mydata[f"{wallbox_key}-{key.replace('_', '-')}"] = value
 
     async def _load_timezone_settings(self) -> None:
         """Load the current timezone offset from the E3DC, using its local timezone data.
