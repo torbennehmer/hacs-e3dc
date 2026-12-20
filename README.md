@@ -187,6 +187,27 @@ Currently, the following features of pye3dc are not supported:
 
 - Web Connections
 
+## Available Entities (Monitoring)
+
+Optional monitoring entities are probed once at startup using RSCP capability
+probes and only created when the connected E3DC model supports the feature.
+New diagnostic/monitoring entities are disabled by default to keep recorder
+load down.
+
+### System Info Extended
+
+Network configuration is read once during startup and not polled again.
+Server/reboot, filesystem usage and update status are polled every 5 minutes.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Filesystem usage | % | no | Storage space used |
+| Filesystem size | — | no | Total filesystem size |
+| IP address | — | no | Device IP address |
+| Update status | — | no | Firmware update status |
+| Server online | — | no | E3DC portal connection status (binary sensor) |
+| System rebooting | — | no | Whether a reboot is in progress (binary sensor) |
+
 ## Actions
 
 The integration currently provides these actions to initiate more complex
