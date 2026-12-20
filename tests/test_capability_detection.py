@@ -206,3 +206,51 @@ async def test_battery_and_dcdc_loaders_skip_without_capability(coordinator):
     coordinator.proxy.get_battery_cell_voltage_range.assert_not_called()
     coordinator.proxy.get_battery_internals.assert_not_called()
     coordinator.proxy.get_dcdc_data.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_multiple_pvi_indices_are_probed_and_polled(coordinator):
+    """Every discovered PVI is probed and receives its own data keys."""
+    _supported_system_probes(coordinator)
+    coordinator.proxy.e3dc_config = {"pvis": [{"index": 0}, {"index": 3}]}
+    coordinator.proxy.get_pvi_on_grid.side_effect = lambda idx, **kwargs: {
+        "on_grid": True,
+        "last_error": "3 [00000000]",
+    }
+    coordinator.proxy.get_pvi_apparent_reactive_power.side_effect = (
+        lambda idx, **kwargs: {
+            "apparent-l1": 100.0 + idx,
+            "reactive-l1": 10.0 + idx,
+        }
+    )
+    coordinator.proxy.get_pvi_ac_energy_all.side_effect = lambda idx, **kwargs: {
+        "energy-l1": 1000.0 + idx
+    }
+
+    await coordinator._async_detect_capabilities()
+
+    assert coordinator.pvi_indices == [0, 3]
+    assert coordinator.has_capability("pvi_extended:0")
+    assert coordinator.has_capability("pvi_extended:3")
+    coordinator.proxy.get_pvi_on_grid.assert_any_call(3, retries=0)
+
+    await coordinator._load_and_process_pvi_extended(
+        include_power=True, include_energy=True
+    )
+    assert coordinator._mydata["pvi-3-on-grid"] is True
+    assert coordinator._mydata["pvi-3-last-error"] == "ok"
+    assert coordinator._mydata["pvi-3-apparent-l1"] == 103.0
+    assert coordinator._mydata["pvi-3-ac-energy-l1"] == 1003.0
+    assert coordinator._mydata["pvi-0-last-error-attributes"]["error_active"] is False
+
+
+@pytest.mark.asyncio
+async def test_pvi_extended_skipped_on_farm_controller(coordinator):
+    """Farm controllers do not poll PVI extended data."""
+    coordinator._isFarmController = True
+    coordinator._pvi_indices = [0]
+    coordinator._capabilities["pvi_extended:0"] = True
+    await coordinator._load_and_process_pvi_extended(
+        include_power=True, include_energy=True
+    )
+    coordinator.proxy.get_pvi_on_grid.assert_not_called()

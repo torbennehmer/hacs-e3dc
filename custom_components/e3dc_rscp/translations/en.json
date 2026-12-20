@@ -231,6 +231,9 @@
             "sys-system-rebooting": {
                 "name": "System rebooting"
             },
+            "pvi-on-grid": {
+                "name": "Inverter {index} grid connected"
+            },
             "sgready-active": {
                 "name": "SG Ready active"
             },
@@ -295,6 +298,36 @@
             },
             "sys-update-status": {
                 "name": "Update status"
+            },
+            "pvi-last-error": {
+                "name": "Inverter {index} last error"
+            },
+            "pvi-apparent-power-l1": {
+                "name": "Inverter {index} apparent power L1"
+            },
+            "pvi-apparent-power-l2": {
+                "name": "Inverter {index} apparent power L2"
+            },
+            "pvi-apparent-power-l3": {
+                "name": "Inverter {index} apparent power L3"
+            },
+            "pvi-reactive-power-l1": {
+                "name": "Inverter {index} reactive power L1"
+            },
+            "pvi-reactive-power-l2": {
+                "name": "Inverter {index} reactive power L2"
+            },
+            "pvi-reactive-power-l3": {
+                "name": "Inverter {index} reactive power L3"
+            },
+            "pvi-ac-energy-l1": {
+                "name": "Inverter {index} energy L1"
+            },
+            "pvi-ac-energy-l2": {
+                "name": "Inverter {index} energy L2"
+            },
+            "pvi-ac-energy-l3": {
+                "name": "Inverter {index} energy L3"
             },
             "dcdc-state": {
                 "name": "DC/DC converter {index} state"
