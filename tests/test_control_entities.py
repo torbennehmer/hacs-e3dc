@@ -320,6 +320,10 @@ class TestControlDefinitions:
             "start-emergency-power-test",
             "confirm-errors",
             "restart-application",
+            "system-reboot",
+            "pvi-self-test",
+            "discharge-until-empty",
+            "dcdc-idle",
         }.issubset(descriptions)
         assert (
             descriptions["restart-application"].entity_registry_enabled_default is False

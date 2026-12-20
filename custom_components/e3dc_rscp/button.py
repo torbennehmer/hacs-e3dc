@@ -54,7 +54,43 @@ BUTTONS: Final[tuple[E3DCButtonEntityDescription, ...]] = (
         entity_registry_enabled_default=False,
         async_press_action=lambda coordinator: coordinator.async_restart_application(),
     ),
+    E3DCButtonEntityDescription(
+        key="system-reboot",
+        translation_key="system-reboot",
+        icon="mdi:restart",
+        entity_registry_enabled_default=False,
+        async_press_action=lambda coordinator: coordinator.async_system_reboot(),
+    ),
+    E3DCButtonEntityDescription(
+        key="pvi-self-test",
+        translation_key="pvi-self-test",
+        icon="mdi:wrench",
+        entity_registry_enabled_default=False,
+        async_press_action=lambda coordinator: coordinator.async_pvi_self_test(),
+    ),
+    E3DCButtonEntityDescription(
+        key="discharge-until-empty",
+        translation_key="discharge-until-empty",
+        icon="mdi:battery-minus",
+        entity_registry_enabled_default=False,
+        async_press_action=lambda coordinator: (
+            coordinator.async_discharge_until_empty()
+        ),
+    ),
+    E3DCButtonEntityDescription(
+        key="dcdc-idle",
+        translation_key="dcdc-idle",
+        icon="mdi:current-dc",
+        entity_registry_enabled_default=False,
+        async_press_action=lambda coordinator: coordinator.async_set_dcdc_idle(),
+    ),
 )
+
+_BUTTON_CAPABILITY_KEYS: dict[str, str] = {
+    "pvi-self-test": "pvi_extended",
+    "discharge-until-empty": "battery_cells",
+    "dcdc-idle": "dcdc",
+}
 
 
 async def async_setup_entry(
@@ -64,9 +100,12 @@ async def async_setup_entry(
     assert isinstance(entry.unique_id, str)
     coordinator: E3DCCoordinator = hass.data[DOMAIN][entry.unique_id]
 
-    entities: list[E3DCButton] = [
-        E3DCButton(coordinator, description, entry.unique_id) for description in BUTTONS
-    ]
+    entities: list[E3DCButton] = []
+    for description in BUTTONS:
+        capability = _BUTTON_CAPABILITY_KEYS.get(description.key)
+        if capability is not None and not coordinator.has_capability(capability):
+            continue
+        entities.append(E3DCButton(coordinator, description, entry.unique_id))
 
     for wallbox in coordinator.wallboxes:
         # Get the UID & Key for the given wallbox
@@ -120,6 +159,24 @@ async def async_setup_entry(
             E3DCButton(
                 coordinator,
                 wallbox_abort_charging_description,
+                unique_id,
+                device_info,
+            )
+        )
+
+        wallbox_charge_full_description = E3DCButtonEntityDescription(
+            key=f"{wallbox_key}-charge-full",
+            translation_key="wallbox-charge-full",
+            icon="mdi:battery-charging-100",
+            entity_registry_enabled_default=False,
+            async_press_action=lambda coordinator, index=wallbox["index"]: (
+                coordinator.async_wallbox_charge_full(index)
+            ),
+        )
+        entities.append(
+            E3DCButton(
+                coordinator,
+                wallbox_charge_full_description,
                 unique_id,
                 device_info,
             )

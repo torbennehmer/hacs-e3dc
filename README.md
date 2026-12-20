@@ -49,7 +49,7 @@ code.
   - [Switches](#switches)
   - [Selects](#selects)
   - [Buttons](#buttons)
-
+- [Risky System Actions](#risky-system-actions)
 - [Actions](#actions)
   - [Set power limits](#set-power-limits)
   - [Clear current power limits](#clear-current-power-limits)
@@ -354,6 +354,31 @@ Low-risk one-shot commands. All other system actions follow in a separate PR.
 | Confirm errors | yes | Acknowledges currently pending system errors |
 | Restart application | no | Reloads the E3DC application without OS reboot |
 | Abort charging | yes | Stops an active wallbox charging session (per wallbox) |
+
+## Risky System Actions
+
+These buttons trigger invasive or disruptive system actions. **All of them are
+disabled by default** and must be enabled explicitly per entity in Home
+Assistant. Failed writes raise a `HomeAssistantError` and are shown in the UI.
+Optional actions are only created when the required capability is supported.
+
+| Button | Required capability | Description |
+|--------|---------------------|-------------|
+| System reboot | — | Restarts the E3DC operating system |
+| Inverter self-test | PVI extended | Starts an inverter self-test |
+| Discharge battery until empty | battery cells | Forces complete battery discharge to the end-of-discharge limit |
+| DC/DC converter to idle | DC/DC converter | Puts the DC-DC converter into idle state |
+| Charge until full | — | Forces wallbox boost/charge-full mode (per wallbox) |
+
+Protocol details:
+- `DCDC_REQ_SET_IDLE` and `DCDC_REQ_SET_POWER` are sent inside the
+  `DCDC_REQ_DATA` container with `DCDC_INDEX` (the index parameter is no
+  longer ignored); target power uses `Double64`.
+- Wallbox charge-full uses `WB_REQ_SET_CHARGE_FULL` with a `Bool` value inside
+  the `WB_REQ_DATA` container.
+- Inverter self-test, battery discharge-until-empty and system reboot use the
+  protocol-defined container/value types (`UChar8`, `Int32`, status check for
+  reboot).
 
 ## Actions
 

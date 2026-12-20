@@ -54,7 +54,6 @@ _DEFAULT_ENABLE_TRANSLATION_KEYS = frozenset(
 )
 
 
-
 def _is_disabled_by_integration(entity_entry: Any) -> bool:
     """Return True when HA disabled the entity via entity_registry_enabled_default."""
     disabled_by = entity_entry.disabled_by

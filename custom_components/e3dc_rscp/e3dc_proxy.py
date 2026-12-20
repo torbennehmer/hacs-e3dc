@@ -1862,3 +1862,136 @@ class E3DCProxy:
             allow_none=True,
         )
         return True
+
+    # ── Risky system actions ────────────────────────────────────────────
+
+    @e3dc_call
+    def system_reboot(self) -> bool:
+        """Request a system reboot."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.SYS_REQ_SYSTEM_REBOOT, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+        status = result[2] if isinstance(result, tuple) and len(result) > 2 else None
+        if isinstance(status, int) and not isinstance(status, bool) and status == 0:
+            raise HomeAssistantError("Device refused system reboot")
+        return True
+
+    @e3dc_call
+    def pvi_self_test(self) -> bool:
+        """Start a PVI self-test on the first inverter."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.PVI_REQ_SELF_TEST, RscpType.UChar8, 1),
+                ],
+            ),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.PVI_SELF_TEST,),
+            1,
+            "start PVI self-test",
+            allow_none=True,
+        )
+        return True
+
+    @e3dc_call
+    def discharge_until_empty(self) -> bool:
+        """Force battery discharge until the end-of-discharge limit."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.BAT_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.BAT_INDEX, RscpType.Uint16, 0),
+                    (
+                        RscpTag.BAT_REQ_SET_DISCHARGE_UNTIL_EMPTY,
+                        RscpType.Int32,
+                        1,
+                    ),
+                ],
+            ),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.BAT_SET_DISCHARGE_UNTIL_EMPTY,),
+            1,
+            "discharge battery until empty",
+            allow_none=True,
+        )
+        return True
+
+    @e3dc_call
+    def set_dcdc_idle(self, dcdc_index: int = 0) -> bool:
+        """Set the DC-DC converter to idle."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.DCDC_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.DCDC_INDEX, RscpType.Uint16, dcdc_index),
+                    (RscpTag.DCDC_REQ_SET_IDLE, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.DCDC_SET_IDLE,),
+            None,
+            "set DCDC to idle",
+            allow_none=True,
+        )
+        return True
+
+    @e3dc_call
+    def set_dcdc_power(self, power: int, dcdc_index: int = 0) -> bool:
+        """Set the DC-DC converter target power."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.DCDC_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.DCDC_INDEX, RscpType.Uint16, dcdc_index),
+                    (RscpTag.DCDC_REQ_SET_POWER, RscpType.Double64, float(power)),
+                ],
+            ),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.DCDC_SET_POWER,),
+            float(power),
+            "set DCDC target power",
+            allow_none=True,
+        )
+        return True
+
+    @e3dc_call
+    def set_wallbox_charge_full(self, wallbox_index: int, enabled: bool = True) -> bool:
+        """Activate or deactivate wallbox boost/charge-full mode."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.WB_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.WB_INDEX, RscpType.UChar8, wallbox_index),
+                    (RscpTag.WB_REQ_SET_CHARGE_FULL, RscpType.Bool, enabled),
+                ],
+            ),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.WB_SET_CHARGE_FULL,),
+            enabled,
+            "set wallbox charge full mode",
+            allow_none=True,
+        )
+        return True

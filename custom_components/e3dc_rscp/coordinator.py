@@ -2339,6 +2339,46 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             wallbox_index,
         )
 
+    # ── Risky system actions ─────────────────────────────────────────
+
+    async def async_system_reboot(self) -> None:
+        """Request an E3DC system reboot."""
+        await self._async_proxy_set("reboot system", self.proxy.system_reboot)
+
+    async def async_pvi_self_test(self) -> None:
+        """Start an inverter self-test."""
+        await self._async_proxy_set("start PVI self-test", self.proxy.pvi_self_test)
+
+    async def async_discharge_until_empty(self) -> None:
+        """Force battery discharge until the end-of-discharge limit."""
+        await self._async_proxy_set(
+            "discharge battery until empty", self.proxy.discharge_until_empty
+        )
+
+    async def async_set_dcdc_idle(self, dcdc_index: int = 0) -> None:
+        """Put the DC-DC converter into idle state."""
+        await self._async_proxy_set(
+            "set DCDC to idle", self.proxy.set_dcdc_idle, dcdc_index
+        )
+
+    async def async_set_dcdc_power(self, power: int, dcdc_index: int = 0) -> None:
+        """Set the DC-DC converter target power."""
+        await self._async_proxy_set(
+            "set DCDC target power",
+            self.proxy.set_dcdc_power,
+            power,
+            dcdc_index,
+        )
+
+    async def async_wallbox_charge_full(self, wallbox_index: int) -> None:
+        """Force wallbox charging in boost/charge-full mode."""
+        await self._async_proxy_set(
+            "activate wallbox charge-full mode",
+            self.proxy.set_wallbox_charge_full,
+            wallbox_index,
+            True,
+        )
+
     def is_farm_controller(self) -> bool:
         """Return whether the device is a farm controller."""
         return self._isFarmController
