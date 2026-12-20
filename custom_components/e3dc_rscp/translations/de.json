@@ -225,6 +225,12 @@
             "system-soc-sync-requested": {
                 "name": "SOC-Synchronisierung angefordert"
             },
+            "sys-server-online": {
+                "name": "Server online"
+            },
+            "sys-system-rebooting": {
+                "name": "System startet neu"
+            },
             "sgready-active": {
                 "name": "SG Ready aktiv"
             },
@@ -277,6 +283,18 @@
             },
             "system-mac": {
                 "name": "MAC-Adresse"
+            },
+            "sys-fs-use-percent": {
+                "name": "Speicherauslastung"
+            },
+            "sys-fs-size": {
+                "name": "Speichergröße"
+            },
+            "sys-ip-address": {
+                "name": "IP-Adresse"
+            },
+            "sys-update-status": {
+                "name": "Update-Status"
             },
             "system-battery-discharge-minimum-default": {
                 "name": "Minimale Systementladeleistung"

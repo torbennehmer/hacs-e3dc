@@ -30,6 +30,19 @@ class E3DCBinarySensorEntityDescription(BinarySensorEntityDescription):
     off_icon: str | None = None
 
 
+_CAPABILITY_BINARY_SENSOR_KEYS: dict[str, tuple[str, ...]] = {
+    "sys_server": ("sys-server-online", "sys-system-rebooting"),
+}
+
+
+def _capability_allows(coordinator: E3DCCoordinator, key: str) -> bool:
+    """Return True if the binary sensor key's capability (if any) is supported."""
+    for capability, keys in _CAPABILITY_BINARY_SENSOR_KEYS.items():
+        if key in keys:
+            return coordinator.has_capability(capability)
+    return True
+
+
 SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
     # DIAGNOSTIC SENSORS
     E3DCBinarySensorEntityDescription(
@@ -238,6 +251,25 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
         entity_registry_enabled_default=False,
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    # ── System info binary sensors ───────────────────────────────────
+    E3DCBinarySensorEntityDescription(
+        key="sys-server-online",
+        translation_key="sys-server-online",
+        entity_registry_enabled_default=False,
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        on_icon="mdi:server",
+        off_icon="mdi:server-off",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    E3DCBinarySensorEntityDescription(
+        key="sys-system-rebooting",
+        translation_key="sys-system-rebooting",
+        entity_registry_enabled_default=False,
+        device_class=BinarySensorDeviceClass.RUNNING,
+        on_icon="mdi:restart-alert",
+        off_icon="mdi:restart",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
 )
 
 
@@ -250,6 +282,7 @@ async def async_setup_entry(
     entities: list[E3DCBinarySensor] = [
         E3DCBinarySensor(coordinator, description, entry.unique_id)
         for description in SENSOR_DESCRIPTIONS
+        if _capability_allows(coordinator, description.key)
     ]
 
     for wallbox in coordinator.wallboxes:
