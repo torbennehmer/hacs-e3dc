@@ -359,6 +359,27 @@
             "ems-ep-delay": {
                 "name": "Notstromverzögerung"
             },
+            "wallbox-diag-errors": {
+                "name": "Diagnose-Fehler"
+            },
+            "wallbox-diag-warnings": {
+                "name": "Diagnose-Warnungen"
+            },
+            "wallbox-diag-temp-1": {
+                "name": "Temperatur 1"
+            },
+            "wallbox-diag-temp-2": {
+                "name": "Temperatur 2"
+            },
+            "wallbox-power-phase": {
+                "name": "Leistung L{phase}"
+            },
+            "wallbox-energy-phase": {
+                "name": "Energie L{phase}"
+            },
+            "wallbox-active-phases": {
+                "name": "Aktive Phasen"
+            },
             "dcdc-state": {
                 "name": "DC/DC-Wandler {index} Zustand"
             },

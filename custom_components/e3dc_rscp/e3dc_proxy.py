@@ -361,6 +361,88 @@ class E3DCProxy:
         return outObj
 
     @e3dc_call
+    def get_wallbox_diagnostics(
+        self, wallbox_index: int, retries: int = 3
+    ) -> dict[str, Any]:
+        """Get wallbox diagnostic values (errors, warnings, temperatures)."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.WB_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.WB_INDEX, RscpType.UChar8, wallbox_index),
+                    (RscpTag.WB_REQ_DIAG_ERRORS, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_DIAG_WARNINGS, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_DIAG_TEMP_1, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_DIAG_TEMP_2, RscpType.NoneType, None),
+                ],
+            ),
+            retries=retries,
+            keepAlive=True,
+        )
+        return {
+            "diag_errors": rscpFindTagIndex(req, RscpTag.WB_DIAG_ERRORS),
+            "diag_warnings": rscpFindTagIndex(req, RscpTag.WB_DIAG_WARNINGS),
+            "diag_temp_1": rscpFindTagIndex(req, RscpTag.WB_DIAG_TEMP_1),
+            "diag_temp_2": rscpFindTagIndex(req, RscpTag.WB_DIAG_TEMP_2),
+        }
+
+    @e3dc_call
+    def get_wallbox_phase_data(
+        self, wallbox_index: int, retries: int = 3
+    ) -> dict[str, Any]:
+        """Get per-phase power/energy and the active-phase bitmask of a wallbox."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.WB_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.WB_INDEX, RscpType.UChar8, wallbox_index),
+                    (RscpTag.WB_REQ_PM_POWER_L1, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_POWER_L2, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_POWER_L3, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_ENERGY_L1, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_ENERGY_L2, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_ENERGY_L3, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_ACTIVE_PHASES, RscpType.NoneType, None),
+                ],
+            ),
+            retries=retries,
+            keepAlive=True,
+        )
+        return {
+            "power_l1": self._round_or_none(
+                rscpFindTagIndex(req, RscpTag.WB_PM_POWER_L1), 0
+            ),
+            "power_l2": self._round_or_none(
+                rscpFindTagIndex(req, RscpTag.WB_PM_POWER_L2), 0
+            ),
+            "power_l3": self._round_or_none(
+                rscpFindTagIndex(req, RscpTag.WB_PM_POWER_L3), 0
+            ),
+            "energy_l1": self._round_or_none(
+                rscpFindTagIndex(req, RscpTag.WB_PM_ENERGY_L1), 3
+            ),
+            "energy_l2": self._round_or_none(
+                rscpFindTagIndex(req, RscpTag.WB_PM_ENERGY_L2), 3
+            ),
+            "energy_l3": self._round_or_none(
+                rscpFindTagIndex(req, RscpTag.WB_PM_ENERGY_L3), 3
+            ),
+            "active_phases": rscpFindTagIndex(req, RscpTag.WB_PM_ACTIVE_PHASES),
+        }
+
+    @staticmethod
+    def _round_or_none(value: Any, digits: int) -> float | None:
+        """Round a numeric RSCP float, or return None for errors/non-numbers."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            return round(float(value), digits)
+        except (TypeError, ValueError):
+            return None
+
+    @e3dc_call
     def get_remaining_battery_power(self, retries: int = 3) -> dict[str, Any]:
         """Get remaining battery charge and discharge power."""
         charge = self.e3dc.sendRequestTag(

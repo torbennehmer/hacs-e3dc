@@ -317,3 +317,113 @@ async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator):
     assert coordinator._mydata["ems-generator-state"] is True
     assert coordinator._mydata["ems-ep-reserve"] == 50
     assert coordinator._mydata["ems-connected-power"] == 7560
+
+
+@pytest.mark.asyncio
+async def test_wallbox_capabilities_are_per_wallbox(coordinator):
+    """Each wallbox gets its own capability flags."""
+    coordinator._wallboxes = [
+        {"index": 0, "key": "wb0"},
+        {"index": 1, "key": "wb1"},
+    ]
+    coordinator.proxy.get_wallbox_diagnostics.side_effect = lambda idx, **kwargs: (
+        {"diag_errors": 0, "diag_warnings": 0, "diag_temp_1": 30.0}
+        if idx == 0
+        else (_ for _ in ()).throw(
+            E3DCFeatureUnsupportedError("Feature not supported by E3DC")
+        )
+    )
+    coordinator.proxy.get_wallbox_phase_data.side_effect = lambda idx, **kwargs: (
+        {"power_l1": 100.0, "energy_l1": 1.2345}
+        if idx == 1
+        else (_ for _ in ()).throw(
+            E3DCFeatureUnsupportedError("Feature not supported by E3DC")
+        )
+    )
+
+    await coordinator.async_detect_wallbox_capabilities()
+
+    assert coordinator.has_wallbox_capability(0, "wallbox_diag") is True
+    assert coordinator.has_wallbox_capability(0, "wallbox_phases") is False
+    assert coordinator.has_wallbox_capability(1, "wallbox_diag") is False
+    assert coordinator.has_wallbox_capability(1, "wallbox_phases") is True
+
+
+@pytest.mark.asyncio
+async def test_wallbox_optional_polling_only_when_due(coordinator):
+    """Optional wallbox data is only requested on medium polls."""
+    coordinator._wallboxes = [
+        {"index": 0, "key": "wb0", "deviceInfo": MagicMock()},
+    ]
+    coordinator._wallbox_capabilities = {
+        0: {"wallbox_diag": True, "wallbox_phases": True}
+    }
+    coordinator._mydata = {}
+    coordinator.data = coordinator._mydata
+    coordinator.proxy.get_wallbox_data.return_value = {}
+    coordinator.proxy.get_wallbox_ems_settings.return_value = {
+        "battery-before-car-mode": False,
+        "battery-to-car-mode": False,
+        "battery-wallbox-discharge-limit": 0,
+        "wallbox-enforce-power-assignment": False,
+    }
+    coordinator.proxy.get_wallbox_diagnostics.return_value = {
+        "diag_errors": 0,
+        "diag_warnings": 0,
+        "diag_temp_1": 30.0,
+        "diag_temp_2": 31.0,
+    }
+    coordinator.proxy.get_wallbox_phase_data.return_value = {
+        "power_l1": 100.0,
+        "energy_l1": 1.234,
+        "active_phases": 7,
+    }
+
+    await coordinator._load_and_process_wallbox_data(include_optional=False)
+    coordinator.proxy.get_wallbox_diagnostics.assert_not_called()
+    coordinator.proxy.get_wallbox_phase_data.assert_not_called()
+
+    await coordinator._load_and_process_wallbox_data(include_optional=True)
+    assert coordinator._mydata["wb0-diag-temp-1"] == 30.0
+    assert coordinator._mydata["wb0-power-l1"] == 100.0
+    assert coordinator._mydata["wb0-energy-l1"] == 1.234
+    assert coordinator._mydata["wb0-active-phases"] == 7
+
+
+def test_wallbox_energy_rounding_preserves_precision():
+    """Wallbox energy values keep three decimal places."""
+    from custom_components.e3dc_rscp.e3dc_proxy import E3DCProxy
+
+    assert E3DCProxy._round_or_none(1.23456, 3) == 1.235
+    assert E3DCProxy._round_or_none(123.4, 0) == 123.0
+    assert E3DCProxy._round_or_none(True, 3) is None
+    assert E3DCProxy._round_or_none(None, 3) is None
+
+
+@pytest.mark.asyncio
+async def test_wallbox_probe_retries_are_capped(coordinator, monkeypatch):
+    """Transient wallbox probe failures are retried a bounded number of times."""
+    _supported_system_probes(coordinator)
+    coordinator._wallboxes = [
+        {"index": 0, "key": "wb0", "deviceInfo": MagicMock()},
+    ]
+    coordinator.proxy.get_wallbox_diagnostics.side_effect = HomeAssistantError(
+        "transient"
+    )
+    coordinator.proxy.get_wallbox_phase_data.side_effect = E3DCFeatureUnsupportedError(
+        "unsupported"
+    )
+    reload = MagicMock()
+    coordinator.hass.config_entries.async_schedule_reload = reload
+
+    await coordinator.async_detect_wallbox_capabilities()
+    assert coordinator._pending_wallbox_probes
+    for _ in range(coordinator_module._MAX_CAPABILITY_RETRIES + 2):
+        coordinator._capability_retry_ready_at = 0
+        await coordinator._async_retry_unknown_capabilities()
+
+    assert not coordinator._pending_wallbox_probes
+    assert coordinator.proxy.get_wallbox_diagnostics.call_count == (
+        1 + coordinator_module._MAX_CAPABILITY_RETRIES
+    )
+    reload.assert_not_called()

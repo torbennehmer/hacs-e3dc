@@ -247,3 +247,62 @@ def test_ems_entities_disabled_and_translated():
             if key.startswith("ems-"):
                 assert key in data["entity"]["sensor"], (path, key)
         assert "ems-generator-state" in data["entity"]["binary_sensor"]
+
+
+def test_wallbox_optional_sensors_are_per_wallbox_and_disabled():
+    """Wallbox diagnostics and phases are created only for supported wallboxes."""
+    from unittest.mock import MagicMock
+
+    from custom_components.e3dc_rscp.sensor import _build_wallbox_optional_sensors
+
+    wallbox0 = {"index": 0, "key": "wb0", "deviceInfo": MagicMock()}
+    wallbox1 = {"index": 1, "key": "wb1", "deviceInfo": MagicMock()}
+    coordinator = MagicMock()
+    coordinator.has_wallbox_capability.side_effect = lambda idx, name: (
+        idx == 0 and name in ("wallbox_diag", "wallbox_phases")
+    )
+
+    sensors0 = _build_wallbox_optional_sensors(coordinator, wallbox0, "wb0")
+    keys0 = {e.entity_description.key for e in sensors0}
+    assert keys0 == {
+        "wb0-diag-errors",
+        "wb0-diag-warnings",
+        "wb0-diag-temp-1",
+        "wb0-diag-temp-2",
+        "wb0-power-l1",
+        "wb0-power-l2",
+        "wb0-power-l3",
+        "wb0-energy-l1",
+        "wb0-energy-l2",
+        "wb0-energy-l3",
+        "wb0-active-phases",
+    }
+    assert all(
+        e.entity_description.entity_registry_enabled_default is False for e in sensors0
+    )
+    assert all("_" not in key for key in keys0)
+
+    sensors1 = _build_wallbox_optional_sensors(coordinator, wallbox1, "wb1")
+    assert sensors1 == []
+
+
+def test_translations_cover_wallbox_entities():
+    """Wallbox diagnostic and phase translation keys exist everywhere."""
+    files = [
+        Path("custom_components/e3dc_rscp/strings.json"),
+        TRANSLATIONS_DIR / "en.json",
+        TRANSLATIONS_DIR / "de.json",
+    ]
+    keys = [
+        "wallbox-diag-errors",
+        "wallbox-diag-warnings",
+        "wallbox-diag-temp-1",
+        "wallbox-diag-temp-2",
+        "wallbox-power-phase",
+        "wallbox-energy-phase",
+        "wallbox-active-phases",
+    ]
+    for path in files:
+        sensor_translations = json.loads(path.read_text())["entity"]["sensor"]
+        for key in keys:
+            assert key in sensor_translations, (path, key)

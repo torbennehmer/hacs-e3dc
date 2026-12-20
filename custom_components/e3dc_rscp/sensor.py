@@ -1403,6 +1403,130 @@ def _build_battery_extended_sensors(
     return entities
 
 
+def _build_wallbox_optional_sensors(
+    coordinator: E3DCCoordinator, wallbox: dict[str, Any], unique_id: str
+) -> list[E3DCSensor]:
+    """Build wallbox diagnostics and per-phase sensors when supported."""
+    entities: list[E3DCSensor] = []
+    wallbox_key = wallbox["key"]
+
+    if coordinator.has_wallbox_capability(wallbox["index"], "wallbox_diag"):
+        diag_specs = (
+            (
+                "diag-errors",
+                "wallbox-diag-errors",
+                "mdi:alert-circle",
+                {},
+            ),
+            (
+                "diag-warnings",
+                "wallbox-diag-warnings",
+                "mdi:alert-outline",
+                {},
+            ),
+            (
+                "diag-temp-1",
+                "wallbox-diag-temp-1",
+                "mdi:thermometer",
+                {
+                    "native_unit_of_measurement": UnitOfTemperature.CELSIUS,
+                    "device_class": SensorDeviceClass.TEMPERATURE,
+                    "state_class": SensorStateClass.MEASUREMENT,
+                    "suggested_display_precision": 1,
+                },
+            ),
+            (
+                "diag-temp-2",
+                "wallbox-diag-temp-2",
+                "mdi:thermometer",
+                {
+                    "native_unit_of_measurement": UnitOfTemperature.CELSIUS,
+                    "device_class": SensorDeviceClass.TEMPERATURE,
+                    "state_class": SensorStateClass.MEASUREMENT,
+                    "suggested_display_precision": 1,
+                },
+            ),
+        )
+        for key_suffix, translation_key, icon, extra in diag_specs:
+            description = E3DCSensorEntityDescription(
+                key=f"{wallbox_key}-{key_suffix}",
+                translation_key=translation_key,
+                icon=icon,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                entity_registry_enabled_default=False,
+                **extra,
+            )
+            entities.append(
+                E3DCSensor(
+                    coordinator,
+                    description,
+                    unique_id,
+                    wallbox["deviceInfo"],
+                )
+            )
+
+    if coordinator.has_wallbox_capability(wallbox["index"], "wallbox_phases"):
+        for phase in ("l1", "l2", "l3"):
+            power_description = E3DCSensorEntityDescription(
+                key=f"{wallbox_key}-power-{phase}",
+                translation_key="wallbox-power-phase",
+                translation_placeholders={"phase": phase[-1]},
+                icon="mdi:sine-wave",
+                native_unit_of_measurement=UnitOfPower.WATT,
+                suggested_display_precision=0,
+                device_class=SensorDeviceClass.POWER,
+                state_class=SensorStateClass.MEASUREMENT,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                entity_registry_enabled_default=False,
+            )
+            entities.append(
+                E3DCSensor(
+                    coordinator,
+                    power_description,
+                    unique_id,
+                    wallbox["deviceInfo"],
+                )
+            )
+            energy_description = E3DCSensorEntityDescription(
+                key=f"{wallbox_key}-energy-{phase}",
+                translation_key="wallbox-energy-phase",
+                translation_placeholders={"phase": phase[-1]},
+                icon="mdi:counter",
+                native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
+                suggested_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+                suggested_display_precision=2,
+                device_class=SensorDeviceClass.ENERGY,
+                state_class=SensorStateClass.TOTAL_INCREASING,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                entity_registry_enabled_default=False,
+            )
+            entities.append(
+                E3DCSensor(
+                    coordinator,
+                    energy_description,
+                    unique_id,
+                    wallbox["deviceInfo"],
+                )
+            )
+
+        active_phases_description = E3DCSensorEntityDescription(
+            key=f"{wallbox_key}-active-phases",
+            translation_key="wallbox-active-phases",
+            icon="mdi:sine-wave",
+            entity_category=EntityCategory.DIAGNOSTIC,
+            entity_registry_enabled_default=False,
+        )
+        entities.append(
+            E3DCSensor(
+                coordinator,
+                active_phases_description,
+                unique_id,
+                wallbox["deviceInfo"],
+            )
+        )
+    return entities
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -1737,6 +1861,9 @@ async def async_setup_entry(
         # Get the UID & Key for the given wallbox
         unique_id = wallbox["key"]
         wallbox_key = wallbox["key"]
+        entities.extend(
+            _build_wallbox_optional_sensors(coordinator, wallbox, unique_id)
+        )
 
         wallbox_app_software_description = E3DCSensorEntityDescription(
             key=f"{wallbox_key}-app-software",
