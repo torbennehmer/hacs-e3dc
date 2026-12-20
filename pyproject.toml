@@ -47,6 +47,13 @@ fixture-parentheses = false
 [tool.ruff.lint.mccabe]
 max-complexity = 25
 
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D102"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
 [tool.pyright]
 include = ["custom_components/e3dc_rscp"]
 exclude = ["config", ".venv", ".ruff_cache", ".pytest_cache", "build", "dist", "**/node_modules", "**/__pycache__", "**/.*"]
