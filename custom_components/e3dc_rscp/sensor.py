@@ -38,7 +38,7 @@ from .const import (
     BATTERY_PACK_CALCULATED_SENSORS,
     DOMAIN,
 )
-from .coordinator import E3DCCoordinator
+from .coordinator import E3DCCoordinator, E3DCWallbox
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,7 +47,7 @@ _LOGGER = logging.getLogger(__name__)
 class E3DCSensorEntityDescription(SensorEntityDescription):
     """Class describing E3DC Sensor entities."""
 
-    icons: dict[str, str] = None
+    icons: dict[str, str] | None = None
 
 
 def _db_energy_sensor(
@@ -1404,7 +1404,7 @@ def _build_battery_extended_sensors(
 
 
 def _build_wallbox_optional_sensors(
-    coordinator: E3DCCoordinator, wallbox: dict[str, Any], unique_id: str
+    coordinator: E3DCCoordinator, wallbox: E3DCWallbox, unique_id: str
 ) -> list[E3DCSensor]:
     """Build wallbox diagnostics and per-phase sensors when supported."""
     entities: list[E3DCSensor] = []
