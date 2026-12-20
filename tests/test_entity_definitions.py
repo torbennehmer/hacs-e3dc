@@ -82,3 +82,73 @@ def test_translations_cover_new_entities():
     for key in ("sys-server-online", "sys-system-rebooting"):
         for name, content in data.items():
             assert key in content["entity"]["binary_sensor"], (name, key)
+
+
+def test_battery_and_dcdc_entity_builders_cover_indices():
+    """Indexed sensors are created per supported index with unique keys."""
+    from unittest.mock import MagicMock
+
+    from custom_components.e3dc_rscp.sensor import (
+        _build_battery_extended_sensors,
+        _build_dcdc_sensors,
+    )
+
+    coordinator = MagicMock()
+    coordinator.dcdc_indices = [0, 1]
+    coordinator.battery_indices = [0, 2]
+    coordinator.capability_set = {
+        "dcdc:0",
+        "dcdc:1",
+        "battery_cells:0",
+        "battery_bpm:2",
+    }
+    coordinator.has_capability.side_effect = lambda name: (
+        name in coordinator.capability_set
+    )
+    coordinator.battery_packs = []
+
+    dcdc = _build_dcdc_sensors(coordinator, "uid")
+    assert {e.entity_description.key for e in dcdc} >= {
+        "dcdc-0-state",
+        "dcdc-1-state",
+        "dcdc-1-u-bat",
+    }
+    assert all(
+        e.entity_description.entity_registry_enabled_default is False for e in dcdc
+    )
+
+    battery = _build_battery_extended_sensors(coordinator, "uid")
+    assert {e.entity_description.key for e in battery} == {
+        "bat-0-max-cell-voltage",
+        "bat-0-min-cell-voltage",
+        "bat-2-bpm-status",
+    }
+    assert all(
+        e.entity_description.entity_registry_enabled_default is False for e in battery
+    )
+
+
+def test_translations_cover_dcdc_and_battery_entities():
+    """DCDC and battery entity translation keys exist in all translation files."""
+    files = [
+        Path("custom_components/e3dc_rscp/strings.json"),
+        TRANSLATIONS_DIR / "en.json",
+        TRANSLATIONS_DIR / "de.json",
+    ]
+    keys = [
+        "dcdc-state",
+        "dcdc-substate",
+        "dcdc-u-bat",
+        "dcdc-u-dcl",
+        "dcdc-i-bat",
+        "dcdc-i-dcl",
+        "dcdc-p-bat",
+        "dcdc-p-dcl",
+        "bat-max-cell-voltage",
+        "bat-min-cell-voltage",
+        "bat-bpm-status",
+    ]
+    for path in files:
+        sensor_translations = json.loads(path.read_text())["entity"]["sensor"]
+        for key in keys:
+            assert key in sensor_translations, (path, key)

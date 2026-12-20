@@ -567,6 +567,132 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     ),
 )
 
+DCDC_SENSOR_DESCRIPTION_TEMPLATES: Final[tuple[E3DCSensorEntityDescription, ...]] = (
+    E3DCSensorEntityDescription(
+        key="state",
+        translation_key="dcdc-state",
+        icon="mdi:current-dc",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    E3DCSensorEntityDescription(
+        key="substate",
+        translation_key="dcdc-substate",
+        icon="mdi:current-dc",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    E3DCSensorEntityDescription(
+        key="u-bat",
+        translation_key="dcdc-u-bat",
+        entity_registry_enabled_default=False,
+        icon="mdi:flash",
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+        device_class=SensorDeviceClass.VOLTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=1,
+    ),
+    E3DCSensorEntityDescription(
+        key="u-dcl",
+        translation_key="dcdc-u-dcl",
+        entity_registry_enabled_default=False,
+        icon="mdi:flash",
+        native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+        device_class=SensorDeviceClass.VOLTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=1,
+    ),
+    E3DCSensorEntityDescription(
+        key="i-bat",
+        translation_key="dcdc-i-bat",
+        entity_registry_enabled_default=False,
+        icon="mdi:current-dc",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=2,
+    ),
+    E3DCSensorEntityDescription(
+        key="i-dcl",
+        translation_key="dcdc-i-dcl",
+        entity_registry_enabled_default=False,
+        icon="mdi:current-dc",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=2,
+    ),
+    E3DCSensorEntityDescription(
+        key="p-bat",
+        translation_key="dcdc-p-bat",
+        entity_registry_enabled_default=False,
+        icon="mdi:battery-charging",
+        native_unit_of_measurement=UnitOfPower.WATT,
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=1,
+    ),
+    E3DCSensorEntityDescription(
+        key="p-dcl",
+        translation_key="dcdc-p-dcl",
+        entity_registry_enabled_default=False,
+        icon="mdi:flash",
+        native_unit_of_measurement=UnitOfPower.WATT,
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=1,
+    ),
+)
+
+BATTERY_EXTENDED_SENSOR_DESCRIPTIONS: Final[
+    tuple[tuple[str, E3DCSensorEntityDescription], ...]
+] = (
+    (
+        "battery_cells",
+        E3DCSensorEntityDescription(
+            key="max-cell-voltage",
+            translation_key="bat-max-cell-voltage",
+            icon="mdi:flash-alert",
+            native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+            device_class=SensorDeviceClass.VOLTAGE,
+            state_class=SensorStateClass.MEASUREMENT,
+            entity_category=EntityCategory.DIAGNOSTIC,
+            suggested_display_precision=3,
+            entity_registry_enabled_default=False,
+        ),
+    ),
+    (
+        "battery_cells",
+        E3DCSensorEntityDescription(
+            key="min-cell-voltage",
+            translation_key="bat-min-cell-voltage",
+            icon="mdi:flash-alert-outline",
+            native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+            device_class=SensorDeviceClass.VOLTAGE,
+            state_class=SensorStateClass.MEASUREMENT,
+            entity_category=EntityCategory.DIAGNOSTIC,
+            suggested_display_precision=3,
+            entity_registry_enabled_default=False,
+        ),
+    ),
+    (
+        "battery_bpm",
+        E3DCSensorEntityDescription(
+            key="bpm-status",
+            translation_key="bat-bpm-status",
+            entity_registry_enabled_default=False,
+            icon="mdi:information-outline",
+            entity_category=EntityCategory.DIAGNOSTIC,
+        ),
+    ),
+)
+
 BATTERY_SENSOR_DESCRIPTION_TEMPLATES: dict[str, dict[str, Any]] = {
     "current": {
         "translation_key": "battery-module-current",
@@ -1002,6 +1128,48 @@ BATTERY_PACK_SENSOR_DESCRIPTION_TEMPLATES: dict[str, dict[str, Any]] = {
 }
 
 
+def _build_dcdc_sensors(
+    coordinator: E3DCCoordinator, unique_id: str
+) -> list["E3DCSensor"]:
+    """Build DCDC converter sensors for every supported controller index."""
+    entities: list[E3DCSensor] = []
+    for index in coordinator.dcdc_indices:
+        if not coordinator.has_capability(f"dcdc:{index}"):
+            continue
+        for template in DCDC_SENSOR_DESCRIPTION_TEMPLATES:
+            description = replace(
+                template,
+                key=f"dcdc-{index}-{template.key}",
+                translation_placeholders={"index": str(index + 1)},
+            )
+            entities.append(E3DCSensor(coordinator, description, unique_id))
+    return entities
+
+
+def _build_battery_extended_sensors(
+    coordinator: E3DCCoordinator, unique_id: str
+) -> list["E3DCSensor"]:
+    """Build per-pack cell voltage and BPM sensors for supported packs."""
+    entities: list[E3DCSensor] = []
+    pack_devices = {
+        pack["index"]: pack["deviceInfo"] for pack in coordinator.battery_packs
+    }
+    for index in coordinator.battery_indices:
+        pack_device = pack_devices.get(index)
+        for capability, template in BATTERY_EXTENDED_SENSOR_DESCRIPTIONS:
+            if not coordinator.has_capability(f"{capability}:{index}"):
+                continue
+            description = replace(
+                template,
+                key=f"bat-{index}-{template.key}",
+                translation_placeholders={"index": str(index + 1)},
+            )
+            entities.append(
+                E3DCSensor(coordinator, description, unique_id, pack_device)
+            )
+    return entities
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -1029,6 +1197,9 @@ async def async_setup_entry(
                 entity_registry_enabled_default=additional_production_available,
             )
         entities.append(E3DCSensor(coordinator, description, entry.unique_id))
+
+    entities.extend(_build_dcdc_sensors(coordinator, entry.unique_id))
+    entities.extend(_build_battery_extended_sensors(coordinator, entry.unique_id))
 
     # Add SG Ready sensors if SG Ready is enabled
     if coordinator.sgready_available:

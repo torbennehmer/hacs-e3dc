@@ -208,6 +208,33 @@ Server/reboot, filesystem usage and update status are polled every 5 minutes.
 | Server online | — | no | E3DC portal connection status (binary sensor) |
 | System rebooting | — | no | Whether a reboot is in progress (binary sensor) |
 
+### DC/DC Converter
+
+All DC/DC converter sensors are diagnostic entities and are disabled by default.
+Indices are discovered from the device and polled every 60 seconds.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| DC/DC converter state | — | no | Current state (e.g. `IDLE`) |
+| DC/DC converter substate | — | no | Detailed substate |
+| DC/DC converter battery voltage | V | no | Battery-side voltage |
+| DC/DC converter DC link voltage | V | no | DC link (intermediate circuit) voltage |
+| DC/DC converter battery current | A | no | Battery-side current |
+| DC/DC converter DC link current | A | no | DC link current |
+| DC/DC converter battery power | W | no | Battery-side power |
+| DC/DC converter DC link power | W | no | DC link power |
+
+### Battery Extended
+
+Cell voltages and BPM status are polled every 60 seconds for every discovered
+battery pack. All sensors are diagnostic entities and disabled by default.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Max cell voltage | V | no | Highest individual cell voltage |
+| Min cell voltage | V | no | Lowest individual cell voltage |
+| Battery BPM status | — | no | Battery power management status code |
+
 ## Actions
 
 The integration currently provides these actions to initiate more complex

@@ -56,12 +56,10 @@ async def test_supported_probes_are_cached(coordinator):
 
     await coordinator._async_detect_capabilities()
 
-    assert coordinator.capabilities == {
-        "sys_fs_usage": True,
-        "sys_network": True,
-        "sys_server": True,
-        "sys_update": True,
-    }
+    assert coordinator.capabilities["sys_fs_usage"] is True
+    assert coordinator.capabilities["sys_network"] is True
+    assert coordinator.capabilities["sys_server"] is True
+    assert coordinator.capabilities["sys_update"] is True
     assert coordinator.has_capability("sys_network") is True
 
 
@@ -149,3 +147,62 @@ async def test_system_loaders_skip_unsupported_capabilities(coordinator):
     coordinator.proxy.get_server_online_status.assert_not_called()
     coordinator.proxy.get_fs_usage.assert_not_called()
     coordinator.proxy.get_update_status.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_multiple_battery_and_dcdc_indices(coordinator):
+    """Every discovered battery and DCDC index is probed and polled."""
+    _supported_system_probes(coordinator)
+    proxy = coordinator.proxy
+    proxy.get_batteries.return_value = [{"index": 0}, {"index": 2}]
+    proxy.get_battery_cell_voltage_range.side_effect = lambda idx, **kwargs: {
+        "max_cell_voltage": 3.6 + idx * 0.1,
+        "min_cell_voltage": 3.4 + idx * 0.1,
+    }
+    proxy.get_battery_internals.return_value = {"bpm_status": 1}
+    proxy.get_dcdc_count.return_value = 2
+    proxy.get_dcdc_data.side_effect = lambda idx, **kwargs: {
+        "state": "RUN" if idx == 1 else "IDLE",
+        "u_bat": 50 + idx,
+    }
+
+    await coordinator._async_detect_capabilities()
+
+    assert coordinator.battery_indices == [0, 2]
+    assert coordinator.dcdc_indices == [0, 1]
+    assert coordinator.has_capability("battery_cells:0")
+    assert coordinator.has_capability("battery_cells:2")
+    assert coordinator.has_capability("battery_bpm:2")
+    assert coordinator.has_capability("dcdc:0")
+    assert coordinator.has_capability("dcdc:1")
+    proxy.get_battery_cell_voltage_range.assert_any_call(0, retries=0)
+    proxy.get_battery_cell_voltage_range.assert_any_call(2, retries=0)
+    proxy.get_dcdc_data.assert_any_call(1, retries=0)
+
+    await coordinator._load_and_process_battery_extended(
+        include_cells=True, include_bpm=True
+    )
+    await coordinator._load_and_process_dcdc_data()
+    assert coordinator._mydata["bat-0-max-cell-voltage"] == 3.6
+    assert coordinator._mydata["bat-2-min-cell-voltage"] == 3.6
+    assert coordinator._mydata["bat-2-bpm-status"] == 1
+    assert coordinator._mydata["dcdc-1-state"] == "RUN"
+    proxy.get_dcdc_data.assert_any_call(1)
+    proxy.get_battery_cell_voltage_range.assert_any_call(2)
+
+
+@pytest.mark.asyncio
+async def test_battery_and_dcdc_loaders_skip_without_capability(coordinator):
+    """Unsupported per-index capabilities skip polling entirely."""
+    coordinator._battery_indices = [0]
+    coordinator._dcdc_indices = [0]
+    coordinator._capabilities.update(
+        {"battery_cells:0": False, "battery_bpm:0": False, "dcdc:0": False}
+    )
+    await coordinator._load_and_process_battery_extended(
+        include_cells=True, include_bpm=True
+    )
+    await coordinator._load_and_process_dcdc_data()
+    coordinator.proxy.get_battery_cell_voltage_range.assert_not_called()
+    coordinator.proxy.get_battery_internals.assert_not_called()
+    coordinator.proxy.get_dcdc_data.assert_not_called()

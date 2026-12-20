@@ -296,6 +296,39 @@
             "sys-update-status": {
                 "name": "Update-Status"
             },
+            "dcdc-state": {
+                "name": "DC/DC-Wandler {index} Zustand"
+            },
+            "dcdc-substate": {
+                "name": "DC/DC-Wandler {index} Unterzustand"
+            },
+            "dcdc-u-bat": {
+                "name": "DC/DC-Wandler {index} Batteriespannung"
+            },
+            "dcdc-u-dcl": {
+                "name": "DC/DC-Wandler {index} Zwischenkreisspannung"
+            },
+            "dcdc-i-bat": {
+                "name": "DC/DC-Wandler {index} Batteriestrom"
+            },
+            "dcdc-i-dcl": {
+                "name": "DC/DC-Wandler {index} Zwischenkreisstrom"
+            },
+            "dcdc-p-bat": {
+                "name": "DC/DC-Wandler {index} Batterieleistung"
+            },
+            "dcdc-p-dcl": {
+                "name": "DC/DC-Wandler {index} Zwischenkreisleistung"
+            },
+            "bat-max-cell-voltage": {
+                "name": "Maximale Zellspannung ({index})"
+            },
+            "bat-min-cell-voltage": {
+                "name": "Minimale Zellspannung ({index})"
+            },
+            "bat-bpm-status": {
+                "name": "Batterie-BPM-Status ({index})"
+            },
             "system-battery-discharge-minimum-default": {
                 "name": "Minimale Systementladeleistung"
             },

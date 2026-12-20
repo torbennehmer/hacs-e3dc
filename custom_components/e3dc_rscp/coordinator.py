@@ -52,6 +52,7 @@ from .battery_manager import E3DCBatteryManager, E3DCBattery, E3DCBatteryPack
 
 _LOGGER = logging.getLogger(__name__)
 _STAT_REFRESH_INTERVAL = 60
+_MEDIUM_REFRESH_INTERVAL = 60
 _SLOW_REFRESH_INTERVAL = 300
 _CAPABILITY_RETRY_BASE_INTERVAL = 60
 _MAX_CAPABILITY_RETRIES = 3
@@ -158,7 +159,10 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._capability_retry_attempts: int = 0
         self._network_info: dict[str, Any] | None = None
         self._next_slow_update: float = 0
+        self._next_medium_update: float = 0
         self._warned_loaders: set[str] = set()
+        self._battery_indices: list[int] = []
+        self._dcdc_indices: list[int] = []
 
         # Initialize battery manager
         self.battery_manager = E3DCBatteryManager(
@@ -303,6 +307,64 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ("sys_update", partial(self.proxy.get_update_status, retries=0)),
         ]
 
+        # Discover battery packs and build per-index probes.
+        battery_indices = [0]
+        try:
+            batteries = await self.hass.async_add_executor_job(self.proxy.get_batteries)
+            if isinstance(batteries, list):
+                discovered = sorted(
+                    {
+                        int(entry["index"])
+                        for entry in batteries
+                        if isinstance(entry, dict) and "index" in entry
+                    }
+                )
+                if discovered:
+                    battery_indices = discovered
+        except Exception as ex:  # noqa: BLE001 - discovery must not fail setup
+            _LOGGER.debug("Failed to discover battery indices, using index 0: %s", ex)
+        self._battery_indices = battery_indices
+        for idx in battery_indices:
+            probes.append(
+                (
+                    f"battery_cells:{idx}",
+                    partial(
+                        self.proxy.get_battery_cell_voltage_range,
+                        idx,
+                        retries=0,
+                    ),
+                )
+            )
+            probes.append(
+                (
+                    f"battery_bpm:{idx}",
+                    partial(self.proxy.get_battery_internals, idx, retries=0),
+                )
+            )
+
+        # Discover DCDC controller count (fall back to index 0).
+        dcdc_indices = [0]
+        try:
+            dcdc_count = await self.hass.async_add_executor_job(
+                partial(self.proxy.get_dcdc_count, retries=0)
+            )
+            if (
+                isinstance(dcdc_count, int)
+                and not isinstance(dcdc_count, bool)
+                and dcdc_count > 0
+            ):
+                dcdc_indices = list(range(dcdc_count))
+        except Exception as ex:  # noqa: BLE001 - fallback to single DCDC index
+            _LOGGER.debug("DCDC count unavailable, using index 0: %s", ex)
+        self._dcdc_indices = dcdc_indices
+        for idx in dcdc_indices:
+            probes.append(
+                (
+                    f"dcdc:{idx}",
+                    partial(self.proxy.get_dcdc_data, idx, retries=0),
+                )
+            )
+
         for name, func in probes:
             result = await self._probe_capability(name, func)
             self._capabilities[name] = result
@@ -364,6 +426,16 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def capabilities(self) -> dict[str, bool | None]:
         """Return the detected capability flags."""
         return self._capabilities
+
+    @property
+    def battery_indices(self) -> list[int]:
+        """Return discovered battery pack indices."""
+        return list(self._battery_indices)
+
+    @property
+    def dcdc_indices(self) -> list[int]:
+        """Return discovered DCDC converter indices."""
+        return list(self._dcdc_indices)
 
     async def _load_static_system_info(self) -> None:
         """Load static network information once at connect time."""
@@ -690,12 +762,26 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         await self._async_retry_unknown_capabilities()
 
-        if time() >= self._next_slow_update:
+        slow_due = time() >= self._next_slow_update
+        medium_due = slow_due or time() >= self._next_medium_update
+
+        if medium_due:
+            _LOGGER.debug("Polling DCDC converter data")
+            await self._load_and_process_dcdc_data()
+
+            _LOGGER.debug("Polling battery extended data")
+            await self._load_and_process_battery_extended(
+                include_cells=True, include_bpm=True
+            )
+
+        if slow_due:
             _LOGGER.debug("Polling system info extended data")
             await self._load_and_process_system_info_extended(
                 include_server=True, include_slow=True
             )
             self._next_slow_update = time() + _SLOW_REFRESH_INTERVAL
+        if medium_due:
+            self._next_medium_update = time() + _MEDIUM_REFRESH_INTERVAL
 
         # Only poll power statstics once per minute. E3DC updates it only once per 15
         # minutes anyway, this should be a good compromise to get the metrics shortly
@@ -883,6 +969,72 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         for key, value in request_data.items():
             self._mydata[key] = value
+
+    async def _load_and_process_dcdc_data(self) -> None:
+        """Load and process DC-DC converter status data for all indices."""
+        for idx in self._dcdc_indices:
+            if not self.has_capability(f"dcdc:{idx}"):
+                continue
+            try:
+                request_data: dict[str, Any] = await self.hass.async_add_executor_job(
+                    self.proxy.get_dcdc_data, idx
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error(
+                    f"dcdc:{idx}", f"Failed to load DCDC {idx} data", ex
+                )
+                continue
+            prefix = f"dcdc-{idx}"
+            for key in (
+                "state",
+                "substate",
+                "u_bat",
+                "u_dcl",
+                "i_bat",
+                "i_dcl",
+                "p_bat",
+                "p_dcl",
+            ):
+                self._mydata[f"{prefix}-{key.replace('_', '-')}"] = request_data.get(
+                    key
+                )
+
+    async def _load_and_process_battery_extended(
+        self, include_cells: bool = True, include_bpm: bool = False
+    ) -> None:
+        """Load battery cell voltages and BPM status for all pack indices."""
+        for idx in self._battery_indices:
+            if include_cells and self.has_capability(f"battery_cells:{idx}"):
+                try:
+                    cell_data = await self.hass.async_add_executor_job(
+                        self.proxy.get_battery_cell_voltage_range, idx
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"battery_cells:{idx}",
+                        f"Failed to load battery {idx} cell voltages",
+                        ex,
+                    )
+                else:
+                    self._mydata[f"bat-{idx}-max-cell-voltage"] = cell_data.get(
+                        "max_cell_voltage"
+                    )
+                    self._mydata[f"bat-{idx}-min-cell-voltage"] = cell_data.get(
+                        "min_cell_voltage"
+                    )
+            if include_bpm and self.has_capability(f"battery_bpm:{idx}"):
+                try:
+                    internals = await self.hass.async_add_executor_job(
+                        self.proxy.get_battery_internals, idx
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"battery_bpm:{idx}",
+                        f"Failed to load battery {idx} BPM status",
+                        ex,
+                    )
+                else:
+                    self._mydata[f"bat-{idx}-bpm-status"] = internals.get("bpm_status")
 
     async def _load_and_process_system_info_extended(
         self, include_server: bool = True, include_slow: bool = False
