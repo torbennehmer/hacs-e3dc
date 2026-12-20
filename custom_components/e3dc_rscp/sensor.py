@@ -1,5 +1,7 @@
 """E3DC sensor platform."""
 
+from __future__ import annotations
+
 import logging
 from dataclasses import dataclass, replace
 from typing import Any, Final
@@ -571,6 +573,110 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     ),
 )
 
+PVI_SENSOR_DESCRIPTION_TEMPLATES: Final[tuple[E3DCSensorEntityDescription, ...]] = (
+    E3DCSensorEntityDescription(
+        key="last-error",
+        translation_key="pvi-last-error",
+        icon="mdi:alert-circle",
+        icons={"ok": "mdi:check-circle"},
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    E3DCSensorEntityDescription(
+        key="apparent-l1",
+        translation_key="pvi-apparent-power-l1",
+        icon="mdi:flash",
+        native_unit_of_measurement="VA",
+        device_class=SensorDeviceClass.APPARENT_POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    E3DCSensorEntityDescription(
+        key="apparent-l2",
+        translation_key="pvi-apparent-power-l2",
+        icon="mdi:flash",
+        native_unit_of_measurement="VA",
+        device_class=SensorDeviceClass.APPARENT_POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    E3DCSensorEntityDescription(
+        key="apparent-l3",
+        translation_key="pvi-apparent-power-l3",
+        icon="mdi:flash",
+        native_unit_of_measurement="VA",
+        device_class=SensorDeviceClass.APPARENT_POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    E3DCSensorEntityDescription(
+        key="reactive-l1",
+        translation_key="pvi-reactive-power-l1",
+        icon="mdi:flash",
+        native_unit_of_measurement="var",
+        device_class=SensorDeviceClass.REACTIVE_POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    E3DCSensorEntityDescription(
+        key="reactive-l2",
+        translation_key="pvi-reactive-power-l2",
+        icon="mdi:flash",
+        native_unit_of_measurement="var",
+        device_class=SensorDeviceClass.REACTIVE_POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    E3DCSensorEntityDescription(
+        key="reactive-l3",
+        translation_key="pvi-reactive-power-l3",
+        icon="mdi:flash",
+        native_unit_of_measurement="var",
+        device_class=SensorDeviceClass.REACTIVE_POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    E3DCSensorEntityDescription(
+        key="ac-energy-l1",
+        translation_key="pvi-ac-energy-l1",
+        icon="mdi:solar-power",
+        native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
+        suggested_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    E3DCSensorEntityDescription(
+        key="ac-energy-l2",
+        translation_key="pvi-ac-energy-l2",
+        icon="mdi:solar-power",
+        native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
+        suggested_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    E3DCSensorEntityDescription(
+        key="ac-energy-l3",
+        translation_key="pvi-ac-energy-l3",
+        icon="mdi:solar-power",
+        native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
+        suggested_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+)
+
 DCDC_SENSOR_DESCRIPTION_TEMPLATES: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="u-bat",
@@ -1108,9 +1214,27 @@ BATTERY_PACK_SENSOR_DESCRIPTION_TEMPLATES: dict[str, dict[str, Any]] = {
 }
 
 
+def _build_pvi_extended_sensors(
+    coordinator: E3DCCoordinator, unique_id: str
+) -> list[E3DCSensor]:
+    """Build extended PVI sensors for every supported inverter index."""
+    entities: list[E3DCSensor] = []
+    for index in coordinator.pvi_indices:
+        if not coordinator.has_capability(f"pvi_extended:{index}"):
+            continue
+        for template in PVI_SENSOR_DESCRIPTION_TEMPLATES:
+            description = replace(
+                template,
+                key=f"pvi-{index}-{template.key}",
+                translation_placeholders={"index": str(index + 1)},
+            )
+            entities.append(E3DCSensor(coordinator, description, unique_id))
+    return entities
+
+
 def _build_dcdc_sensors(
     coordinator: E3DCCoordinator, unique_id: str
-) -> list["E3DCSensor"]:
+) -> list[E3DCSensor]:
     """Build DCDC converter sensors for every supported controller index."""
     entities: list[E3DCSensor] = []
     for index in coordinator.dcdc_indices:
@@ -1128,7 +1252,7 @@ def _build_dcdc_sensors(
 
 def _build_battery_extended_sensors(
     coordinator: E3DCCoordinator, unique_id: str
-) -> list["E3DCSensor"]:
+) -> list[E3DCSensor]:
     """Build per-pack cell voltage sensors for supported packs."""
     if not coordinator.create_battery_devices:
         return []
@@ -1180,6 +1304,7 @@ async def async_setup_entry(
             )
         entities.append(E3DCSensor(coordinator, description, entry.unique_id))
 
+    entities.extend(_build_pvi_extended_sensors(coordinator, entry.unique_id))
     entities.extend(_build_dcdc_sensors(coordinator, entry.unique_id))
     entities.extend(_build_battery_extended_sensors(coordinator, entry.unique_id))
 
@@ -1710,6 +1835,12 @@ class E3DCSensor(CoordinatorEntity, SensorEntity):
         return (
             self.get_icon() if self._has_custom_icons else self.entity_description.icon
         )
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return optional attributes provided by the coordinator."""
+        attrs = self.coordinator.data.get(f"{self.entity_description.key}-attributes")
+        return attrs if isinstance(attrs, dict) else None
 
     @property
     def device_info(self) -> DeviceInfo:

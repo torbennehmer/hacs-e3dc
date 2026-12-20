@@ -235,6 +235,9 @@
                     "off": "Kein Neustart"
                 }
             },
+            "pvi-on-grid": {
+                "name": "Wechselrichter {index} am Netz"
+            },
             "sgready-active": {
                 "name": "SG Ready aktiv"
             },
@@ -305,6 +308,36 @@
                     "updating-modules": "Module und Dateien werden aktualisiert",
                     "updating-hardware": "Hardware wird aktualisiert"
                 }
+            },
+            "pvi-last-error": {
+                "name": "Wechselrichter {index} letzter Fehler"
+            },
+            "pvi-apparent-power-l1": {
+                "name": "Wechselrichter {index} Scheinleistung L1"
+            },
+            "pvi-apparent-power-l2": {
+                "name": "Wechselrichter {index} Scheinleistung L2"
+            },
+            "pvi-apparent-power-l3": {
+                "name": "Wechselrichter {index} Scheinleistung L3"
+            },
+            "pvi-reactive-power-l1": {
+                "name": "Wechselrichter {index} Blindleistung L1"
+            },
+            "pvi-reactive-power-l2": {
+                "name": "Wechselrichter {index} Blindleistung L2"
+            },
+            "pvi-reactive-power-l3": {
+                "name": "Wechselrichter {index} Blindleistung L3"
+            },
+            "pvi-ac-energy-l1": {
+                "name": "Wechselrichter {index} Energie L1"
+            },
+            "pvi-ac-energy-l2": {
+                "name": "Wechselrichter {index} Energie L2"
+            },
+            "pvi-ac-energy-l3": {
+                "name": "Wechselrichter {index} Energie L3"
             },
             "dcdc-u-bat": {
                 "name": "DC/DC-Wandler {index} Batteriespannung"

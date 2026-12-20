@@ -233,6 +233,20 @@ All sensors are diagnostic entities and disabled by default.
 | Max cell voltage | V | no | Highest individual cell voltage |
 | Min cell voltage | V | no | Lowest individual cell voltage |
 
+### PV Inverter Extended
+
+Extended inverter values are probed per discovered inverter and polled every
+60 seconds; energy counters every 5 minutes. All entities are disabled by
+default.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Inverter grid connected | — | no | Whether the inverter is on-grid (binary sensor) |
+| Inverter last error | — | no | Decoded error status (`ok` when error bit field is zero); attributes contain `raw`, `error_counter`, `error_status` and `error_active` |
+| Inverter apparent power L1–L3 | VA | no | Per-phase apparent power |
+| Inverter reactive power L1–L3 | var | no | Per-phase reactive power |
+| Inverter AC energy L1–L3 | kWh | no | Total AC energy per phase |
+
 ## Actions
 
 The integration currently provides these actions to initiate more complex
