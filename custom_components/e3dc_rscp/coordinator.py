@@ -308,6 +308,43 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ("sys_update", partial(self.proxy.get_update_status, retries=0)),
         ]
 
+        probes.extend(
+            [
+                (
+                    "ems_remaining",
+                    partial(self.proxy.get_remaining_battery_power, retries=0),
+                ),
+                (
+                    "ems_limits",
+                    partial(self.proxy.get_used_charge_discharge_limits, retries=0),
+                ),
+                (
+                    "generator",
+                    partial(self.proxy.get_generator_state, retries=0),
+                ),
+                (
+                    "ep_reserve",
+                    partial(self.proxy.get_ep_reserve, retries=0),
+                ),
+                (
+                    "peak_shaving",
+                    partial(self.proxy.get_peak_shaving_power, retries=0),
+                ),
+                (
+                    "ep_delay",
+                    partial(self.proxy.get_ep_delay, retries=0),
+                ),
+                (
+                    "max_fuse_power",
+                    partial(self.proxy.get_max_fuse_power, retries=0),
+                ),
+                (
+                    "connected_power",
+                    partial(self.proxy.get_connected_power, retries=0),
+                ),
+            ]
+        )
+
         # Discover PV inverters (already identified during connect).
         pvi_indices: list[int] = []
         if not self._isFarmController:
@@ -809,7 +846,19 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 include_power=True, include_energy=slow_due
             )
 
+            _LOGGER.debug("Polling remaining battery power")
+            await self._load_and_process_remaining_battery_power()
+
+            _LOGGER.debug("Polling generator state")
+            await self._load_and_process_generator_state()
+
         if slow_due:
+            _LOGGER.debug("Polling EMS limits data")
+            await self._load_and_process_ems_limits()
+
+            _LOGGER.debug("Polling EMS extended settings")
+            await self._load_and_process_ems_extended()
+
             _LOGGER.debug("Polling system info extended data")
             await self._load_and_process_system_info_extended(
                 include_server=True, include_slow=True
@@ -1003,6 +1052,78 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
 
         for key, value in request_data.items():
+            self._mydata[key] = value
+
+    async def _load_and_process_remaining_battery_power(self) -> None:
+        """Load remaining battery charge/discharge power."""
+        if not self.has_capability("ems_remaining"):
+            return
+        try:
+            data = await self.hass.async_add_executor_job(
+                self.proxy.get_remaining_battery_power
+            )
+        except HomeAssistantError as ex:
+            self._log_loader_error(
+                "ems_remaining", "Failed to load remaining battery power", ex
+            )
+            return
+        self._mydata["ems-remaining-charge-power"] = data.get("remaining-charge-power")
+        self._mydata["ems-remaining-discharge-power"] = data.get(
+            "remaining-discharge-power"
+        )
+
+    async def _load_and_process_ems_limits(self) -> None:
+        """Load used charge/discharge limits."""
+        if not self.has_capability("ems_limits"):
+            return
+        try:
+            data = await self.hass.async_add_executor_job(
+                self.proxy.get_used_charge_discharge_limits
+            )
+        except HomeAssistantError as ex:
+            self._log_loader_error("ems_limits", "Failed to load EMS limits", ex)
+            return
+        for key, value in data.items():
+            self._mydata[f"ems-{key}"] = value
+
+    async def _load_and_process_generator_state(self) -> None:
+        """Load generator state."""
+        if not self.has_capability("generator"):
+            return
+        try:
+            data = await self.hass.async_add_executor_job(
+                self.proxy.get_generator_state
+            )
+        except HomeAssistantError as ex:
+            self._log_loader_error("generator", "Failed to load generator state", ex)
+            return
+        self._mydata["ems-generator-state"] = bool(data.get("generator_state"))
+
+    async def _load_and_process_ems_extended(self) -> None:
+        """Load slowly changing read-only EMS settings."""
+        readers: tuple[tuple[str, str, Any], ...] = (
+            ("ep_reserve", "ems-ep-reserve", self.proxy.get_ep_reserve),
+            (
+                "peak_shaving",
+                "ems-peak-shaving-power",
+                self.proxy.get_peak_shaving_power,
+            ),
+            ("ep_delay", "ems-ep-delay", self.proxy.get_ep_delay),
+            ("max_fuse_power", "ems-max-fuse-power", self.proxy.get_max_fuse_power),
+            (
+                "connected_power",
+                "ems-connected-power",
+                self.proxy.get_connected_power,
+            ),
+        )
+        for capability, key, getter in readers:
+            if not self.has_capability(capability):
+                continue
+            try:
+                value = await self.hass.async_add_executor_job(getter)
+            except HomeAssistantError as ex:
+                self._log_loader_error(key, f"Failed to load {key}", ex)
+                continue
             self._mydata[key] = value
 
     async def _load_and_process_pvi_extended(

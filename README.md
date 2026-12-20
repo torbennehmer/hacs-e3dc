@@ -249,6 +249,25 @@ default.
 | Inverter reactive power L1–L3 | var | no | Per-phase reactive power |
 | Inverter AC energy L1–L3 | kWh | no | Total AC energy per phase |
 
+### EMS Extended
+
+EMS monitoring values are gated per capability. Remaining power and generator
+state poll every 60 seconds; used limits and extended settings every 5 minutes.
+All new EMS entities are diagnostic and disabled by default.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Remaining charge power | W | no | Available battery charge headroom |
+| Remaining discharge power | W | no | Available battery discharge headroom |
+| Used charge limit | W | no | Currently active charge power limit |
+| Used discharge limit | W | no | Currently active discharge power limit |
+| Generator active | — | no | Generator state (binary sensor) |
+| Emergency power reserve | Wh | no | Emergency power reserve (read-only) |
+| Peak shaving power limit | W | no | Peak shaving limit (read-only) |
+| Maximum fuse power | W | no | Maximum fuse power setting (read-only) |
+| Connected power | W | no | Connected power setting (read-only) |
+| Emergency power delay | s | no | Delay before emergency power activates (read-only) |
+
 ## Actions
 
 The integration currently provides these actions to initiate more complex

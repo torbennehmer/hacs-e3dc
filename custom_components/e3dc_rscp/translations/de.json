@@ -234,6 +234,9 @@
             "pvi-on-grid": {
                 "name": "Wechselrichter {index} am Netz"
             },
+            "ems-generator-state": {
+                "name": "Generator aktiv"
+            },
             "sgready-active": {
                 "name": "SG Ready aktiv"
             },
@@ -328,6 +331,33 @@
             },
             "pvi-ac-energy-l3": {
                 "name": "Wechselrichter {index} Energie L3"
+            },
+            "ems-remaining-charge-power": {
+                "name": "Verbleibende Ladeleistung"
+            },
+            "ems-remaining-discharge-power": {
+                "name": "Verbleibende Entladeleistung"
+            },
+            "ems-used-charge-limit": {
+                "name": "Aktives Ladelimit"
+            },
+            "ems-used-discharge-limit": {
+                "name": "Aktives Entladelimit"
+            },
+            "ems-ep-reserve": {
+                "name": "Notstromreserve"
+            },
+            "ems-peak-shaving-power": {
+                "name": "Peak-Shaving-Leistungslimit"
+            },
+            "ems-max-fuse-power": {
+                "name": "Maximale Absicherungsleistung"
+            },
+            "ems-connected-power": {
+                "name": "Angeschlossene Leistung"
+            },
+            "ems-ep-delay": {
+                "name": "Notstromverzögerung"
             },
             "dcdc-state": {
                 "name": "DC/DC-Wandler {index} Zustand"

@@ -254,3 +254,66 @@ async def test_pvi_extended_skipped_on_farm_controller(coordinator):
         include_power=True, include_energy=True
     )
     coordinator.proxy.get_pvi_on_grid.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator):
+    """EMS loaders are gated per capability and use kebab-case data keys."""
+    coordinator._capabilities.update(
+        {
+            "ems_remaining": False,
+            "ems_limits": False,
+            "generator": False,
+            "ep_reserve": False,
+            "peak_shaving": False,
+            "max_fuse_power": False,
+            "connected_power": False,
+            "ep_delay": False,
+        }
+    )
+    await coordinator._load_and_process_remaining_battery_power()
+    await coordinator._load_and_process_ems_limits()
+    await coordinator._load_and_process_generator_state()
+    await coordinator._load_and_process_ems_extended()
+    coordinator.proxy.get_remaining_battery_power.assert_not_called()
+    coordinator.proxy.get_used_charge_discharge_limits.assert_not_called()
+    coordinator.proxy.get_generator_state.assert_not_called()
+    coordinator.proxy.get_ep_reserve.assert_not_called()
+
+    coordinator._capabilities.update(
+        {
+            "ems_remaining": True,
+            "ems_limits": True,
+            "generator": True,
+            "ep_reserve": True,
+            "peak_shaving": True,
+            "max_fuse_power": True,
+            "connected_power": True,
+            "ep_delay": True,
+        }
+    )
+    coordinator.proxy.get_remaining_battery_power.return_value = {
+        "remaining-charge-power": 3000,
+        "remaining-discharge-power": 2500,
+    }
+    coordinator.proxy.get_used_charge_discharge_limits.return_value = {
+        "used-charge-limit": 1000,
+        "used-discharge-limit": 900,
+    }
+    coordinator.proxy.get_generator_state.return_value = {"generator_state": 1}
+    coordinator.proxy.get_ep_reserve.return_value = 50
+    coordinator.proxy.get_peak_shaving_power.return_value = 5000
+    coordinator.proxy.get_ep_delay.return_value = 10
+    coordinator.proxy.get_max_fuse_power.return_value = 24150
+    coordinator.proxy.get_connected_power.return_value = 7560
+
+    await coordinator._load_and_process_remaining_battery_power()
+    await coordinator._load_and_process_ems_limits()
+    await coordinator._load_and_process_generator_state()
+    await coordinator._load_and_process_ems_extended()
+
+    assert coordinator._mydata["ems-remaining-charge-power"] == 3000
+    assert coordinator._mydata["ems-used-charge-limit"] == 1000
+    assert coordinator._mydata["ems-generator-state"] is True
+    assert coordinator._mydata["ems-ep-reserve"] == 50
+    assert coordinator._mydata["ems-connected-power"] == 7560
