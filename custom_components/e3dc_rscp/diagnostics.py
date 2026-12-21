@@ -21,6 +21,10 @@ from .e3dc_proxy import E3DCProxy
 _LOGGER = logging.getLogger(__name__)
 
 _redact_regex = re.compile("(system-mac|macAddress|serial)", re.IGNORECASE)
+_network_redact_regex = re.compile(
+    r"(ip[-_]?address|subnet[-_]?mask|gateway|dns|dhcp[-_]?status|^host$)",
+    re.IGNORECASE,
+)
 
 
 async def async_get_config_entry_diagnostics(
@@ -130,10 +134,9 @@ class _DiagnosticsDumper:
             for key, value in (
                 data.items() if isinstance(data, dict) else enumerate(data)
             ):
-                if (
-                    isinstance(value, str)
-                    and isinstance(key, str)
-                    and _redact_regex.search(key) is not None
-                ):
-                    data[key] = f"{value[:3]}<redacted>"
+                if isinstance(value, str) and isinstance(key, str):
+                    if _network_redact_regex.search(key) is not None:
+                        data[key] = "<redacted>"
+                    elif _redact_regex.search(key) is not None:
+                        data[key] = f"{value[:3]}<redacted>"
                 self._redact_private_information(value)

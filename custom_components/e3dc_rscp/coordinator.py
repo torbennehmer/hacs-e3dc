@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant, callback, Event
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util.dt import start_of_local_day
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.components.sensor import SensorStateClass
@@ -370,6 +370,27 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def capabilities(self) -> dict[str, bool | None]:
         """Return the detected capability flags."""
         return self._capabilities
+
+    def _enabled_entity_unique_ids(self) -> set[str]:
+        """Return unique IDs of enabled entities for this config entry."""
+        ent_reg = er.async_get(self.hass)
+        return {
+            entry.unique_id
+            for entry in er.async_entries_for_config_entry(
+                ent_reg, self.config_entry.entry_id
+            )
+            if entry.platform == DOMAIN and entry.disabled_by is None
+        }
+
+    def _has_enabled_hub_entities(self, keys: Any) -> bool:
+        """Return True if any hub entity key has an enabled registry entry."""
+        enabled = self._enabled_entity_unique_ids()
+        return any(f"{self.uid}_{key}" in enabled for key in keys)
+
+    def _has_enabled_unique_ids(self, unique_ids: Any) -> bool:
+        """Return True if any of the given unique IDs is enabled."""
+        enabled = self._enabled_entity_unique_ids()
+        return any(unique_id in enabled for unique_id in unique_ids)
 
     async def _load_static_system_info(self) -> None:
         """Load static network information once at connect time."""
@@ -894,7 +915,13 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self, include_server: bool = True, include_slow: bool = False
     ) -> None:
         """Load server status, and filesystem/update info on slow refresh."""
-        if include_server and self.has_capability("sys_server"):
+        if (
+            include_server
+            and self.has_capability("sys_server")
+            and self._has_enabled_hub_entities(
+                ("sys-server-online", "sys-system-rebooting")
+            )
+        ):
             try:
                 server_data = await self.hass.async_add_executor_job(
                     self.proxy.get_server_online_status
@@ -909,7 +936,9 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         if not include_slow:
             return
-        if self.has_capability("sys_fs_usage"):
+        if self.has_capability("sys_fs_usage") and self._has_enabled_hub_entities(
+            ("sys-fs-use-percent", "sys-fs-size")
+        ):
             try:
                 fs_data = await self.hass.async_add_executor_job(
                     self.proxy.get_fs_usage
@@ -921,7 +950,9 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             else:
                 self._mydata["sys-fs-size"] = fs_data.get("fs_size")
                 self._mydata["sys-fs-use-percent"] = fs_data.get("fs_use_percent")
-        if self.has_capability("sys_update"):
+        if self.has_capability("sys_update") and self._has_enabled_hub_entities(
+            ("sys-update-status",)
+        ):
             try:
                 update_status = await self.hass.async_add_executor_job(
                     self.proxy.get_update_status

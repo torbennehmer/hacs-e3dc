@@ -149,3 +149,65 @@ async def test_system_loaders_skip_unsupported_capabilities(coordinator):
     coordinator.proxy.get_server_online_status.assert_not_called()
     coordinator.proxy.get_fs_usage.assert_not_called()
     coordinator.proxy.get_update_status.assert_not_called()
+
+
+def _register_system_entity(hass, coordinator, key, *, enabled: bool):
+    from homeassistant.helpers import entity_registry as er
+
+    ent_reg = er.async_get(hass)
+    domain = (
+        "binary_sensor"
+        if key in ("sys-server-online", "sys-system-rebooting")
+        else "sensor"
+    )
+    return ent_reg.async_get_or_create(
+        domain=domain,
+        platform="e3dc_rscp",
+        unique_id=f"{coordinator.uid}_{key}",
+        config_entry=coordinator.config_entry,
+        disabled_by=None if enabled else er.RegistryEntryDisabler.INTEGRATION,
+    )
+
+
+@pytest.mark.asyncio
+async def test_system_loaders_skip_when_entities_disabled(coordinator, hass):
+    """Disabled system entities do not trigger RSCP polling."""
+    coordinator._capabilities.update(
+        {"sys_server": True, "sys_fs_usage": True, "sys_update": True}
+    )
+    for key in (
+        "sys-server-online",
+        "sys-system-rebooting",
+        "sys-fs-use-percent",
+        "sys-fs-size",
+        "sys-update-status",
+    ):
+        _register_system_entity(hass, coordinator, key, enabled=False)
+
+    await coordinator._load_and_process_system_info_extended(
+        include_server=True, include_slow=True
+    )
+
+    coordinator.proxy.get_server_online_status.assert_not_called()
+    coordinator.proxy.get_fs_usage.assert_not_called()
+    coordinator.proxy.get_update_status.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_system_loaders_poll_enabled_entities_only(coordinator, hass):
+    """Only enabled system features issue RSCP polling requests."""
+    coordinator._capabilities.update(
+        {"sys_server": True, "sys_fs_usage": True, "sys_update": True}
+    )
+    _register_system_entity(hass, coordinator, "sys-fs-use-percent", enabled=True)
+    _register_system_entity(hass, coordinator, "sys-update-status", enabled=False)
+    _register_system_entity(hass, coordinator, "sys-server-online", enabled=False)
+    coordinator.proxy.get_fs_usage.return_value = {"fs_use_percent": 32}
+
+    await coordinator._load_and_process_system_info_extended(
+        include_server=True, include_slow=True
+    )
+
+    coordinator.proxy.get_fs_usage.assert_called_once()
+    coordinator.proxy.get_update_status.assert_not_called()
+    coordinator.proxy.get_server_online_status.assert_not_called()
