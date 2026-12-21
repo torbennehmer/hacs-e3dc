@@ -13,7 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback, Event
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.event import async_track_time_interval
-from homeassistant.util.dt import as_timestamp, start_of_local_day
+from homeassistant.util.dt import start_of_local_day
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -45,6 +45,12 @@ from .const import (
     SetPowerMode,
 )
 
+from .db_history import (
+    db_history_window,
+    encode_db_timestamp,
+    next_month_start,
+    next_year_start,
+)
 from .e3dc_proxy import E3DCProxy
 from .battery_manager import E3DCBatteryManager, E3DCBattery, E3DCBatteryPack
 
@@ -506,8 +512,8 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._next_stat_update < time():
             _LOGGER.debug("Polling DB power metrics (day/month/year)")
             await self._load_and_process_db_data_today()
-            await self._load_and_process_db_data_timespan("MONTH", "db-month")
-            await self._load_and_process_db_data_timespan("YEAR", "db-year")
+            await self._load_and_process_db_data_period("month", "db-month")
+            await self._load_and_process_db_data_period("year", "db-year")
             self._next_stat_update = time() + _STAT_REFRESH_INTERVAL
             # TODO: Reduce interval further, but take start_ts into account to get an
             # end of day reading of the metric.
@@ -626,25 +632,25 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._apply_db_data("db-day", db_data)
         self._mydata["db-day-startts"] = db_data["startTimestamp"]
 
-    async def _load_and_process_db_data_timespan(
-        self, timespan: str, prefix: str
-    ) -> None:
-        """Load and process DB statistics for MONTH or YEAR."""
+    async def _load_and_process_db_data_period(self, period: str, prefix: str) -> None:
+        """Load and process DB statistics for the current month or year."""
+        start_ts, span = self._get_db_data_period_window(period)
         try:
             db_data: dict[str, Any] = await self.hass.async_add_executor_job(
-                self.proxy.get_db_data_timespan, timespan
+                self.proxy.get_db_data, start_ts, span
             )
         except HomeAssistantError as ex:
             _LOGGER.warning(
-                "Failed to load %s stats, not updating data: %s", timespan.lower(), ex
+                "Failed to load %s stats, not updating data: %s", period, ex
             )
             return
 
         if not db_data:
-            _LOGGER.debug("Empty %s DB stats response, keeping previous data", timespan)
+            _LOGGER.debug("Empty %s DB stats response, keeping previous data", period)
             return
 
         self._apply_db_data(prefix, db_data)
+        self._mydata[f"{prefix}-startts"] = db_data["startTimestamp"]
 
     async def _load_and_process_manual_charge(self) -> None:
         """Loand and process manual charge status."""
@@ -827,7 +833,7 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 pytz.timezone, tz_name
             )
             dt_tmp: datetime = datetime.now(tz_info)
-            tz_offset = dt_tmp.utcoffset().seconds
+            tz_offset = int(dt_tmp.utcoffset().total_seconds())
         except pytz.UnknownTimeZoneError:
             _LOGGER.exception(
                 "Failed to load timezone from E3DC, falling back to heuristics."
@@ -843,23 +849,52 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._mydata["e3dc_timezone"] = tz_name
         self._timezone_offset = tz_offset
 
+    def _offset_seconds_at(self, when: datetime) -> int:
+        """Return the device timezone offset in seconds at the given instant."""
+        tz_name = self._mydata.get("e3dc_timezone")
+        if isinstance(tz_name, str) and tz_name:
+            try:
+                tz_info: pytz.timezone = pytz.timezone(tz_name)
+                aware = (
+                    when.astimezone(tz_info)
+                    if when.tzinfo is not None
+                    else tz_info.localize(when)
+                )
+                offset = aware.utcoffset()
+                if offset is not None:
+                    return int(offset.total_seconds())
+            except pytz.UnknownTimeZoneError:
+                _LOGGER.debug("Unknown E3DC timezone %s, using stored offset", tz_name)
+        return self._timezone_offset
+
     def _get_db_data_day_timestamp(self) -> int:
-        """Get the local start-of-day timestamp for DB Query, needs some tweaking."""
+        """Get the encoded local start-of-day timestamp for the DB query."""
         today: datetime = start_of_local_day()
-        today_ts: int = int(as_timestamp(today))
+        offset = self._offset_seconds_at(today)
+        today_ts = encode_db_timestamp(today, offset)
         _LOGGER.debug(
             "Midnight is %s, DB query timestamp is %s, applied offset: %s",
             today,
             today_ts,
-            self._timezone_offset,
+            offset,
         )
-        # tz_hass: pytz.timezone = pytz.timezone("Europe/Berlin")
-        # today: datetime = datetime.now(tz_hass).replace(hour=0, minute=0, second=0, microsecond=0)
-        # today_ts: int = today.timestamp()
-        # Move to local time, the Timestamp needed by the E3DC DB queries are
-        # not in UTC as they should be.
-        today_ts += self._timezone_offset
         return today_ts
+
+    def _get_db_data_period_window(self, period: str) -> tuple[int, int]:
+        """Return encoded start and span for the current month or year."""
+        today: datetime = start_of_local_day()
+        if period == "year":
+            local_start = today.replace(month=1, day=1)
+            next_start = next_year_start(local_start)
+        else:
+            local_start = today.replace(day=1)
+            next_start = next_month_start(local_start)
+        return db_history_window(
+            local_start,
+            next_start,
+            self._offset_seconds_at(local_start),
+            self._offset_seconds_at(next_start),
+        )
 
     def device_info(self) -> DeviceInfo:
         """Return default device info structure."""
