@@ -306,6 +306,39 @@
                     "updating-hardware": "Updating hardware"
                 }
             },
+            "dcdc-state": {
+                "name": "DC/DC converter {index} state"
+            },
+            "dcdc-substate": {
+                "name": "DC/DC converter {index} substate"
+            },
+            "dcdc-u-bat": {
+                "name": "DC/DC converter {index} battery voltage"
+            },
+            "dcdc-u-dcl": {
+                "name": "DC/DC converter {index} DC link voltage"
+            },
+            "dcdc-i-bat": {
+                "name": "DC/DC converter {index} battery current"
+            },
+            "dcdc-i-dcl": {
+                "name": "DC/DC converter {index} DC link current"
+            },
+            "dcdc-p-bat": {
+                "name": "DC/DC converter {index} battery power"
+            },
+            "dcdc-p-dcl": {
+                "name": "DC/DC converter {index} DC link power"
+            },
+            "bat-max-cell-voltage": {
+                "name": "Max cell voltage ({index})"
+            },
+            "bat-min-cell-voltage": {
+                "name": "Min cell voltage ({index})"
+            },
+            "bat-bpm-status": {
+                "name": "Battery BPM status ({index})"
+            },
             "system-battery-discharge-minimum-default": {
                 "name": "System minimum discharge"
             },

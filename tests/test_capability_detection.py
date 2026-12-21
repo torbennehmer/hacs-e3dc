@@ -156,15 +156,20 @@ async def test_system_loaders_skip_unsupported_capabilities(coordinator):
     coordinator.proxy.get_update_status.assert_not_called()
 
 
-def _register_system_entity(hass, coordinator, key, *, enabled: bool):
+def _set_battery_devices(coordinator, enabled: bool):
+    coordinator.hass.config_entries.async_update_entry(
+        coordinator.config_entry,
+        options={
+            **coordinator.config_entry.options,
+            "create_battery_devices": enabled,
+        },
+    )
+
+
+def _register_hub_entity(hass, coordinator, domain, key, *, enabled: bool):
     from homeassistant.helpers import entity_registry as er
 
     ent_reg = er.async_get(hass)
-    domain = (
-        "binary_sensor"
-        if key in ("sys-server-online", "sys-system-rebooting")
-        else "sensor"
-    )
     return ent_reg.async_get_or_create(
         domain=domain,
         platform="e3dc_rscp",
@@ -172,6 +177,15 @@ def _register_system_entity(hass, coordinator, key, *, enabled: bool):
         config_entry=coordinator.config_entry,
         disabled_by=None if enabled else er.RegistryEntryDisabler.INTEGRATION,
     )
+
+
+def _register_system_entity(hass, coordinator, key, *, enabled: bool):
+    domain = (
+        "binary_sensor"
+        if key in ("sys-server-online", "sys-system-rebooting")
+        else "sensor"
+    )
+    return _register_hub_entity(hass, coordinator, domain, key, enabled=enabled)
 
 
 @pytest.mark.asyncio
@@ -216,3 +230,134 @@ async def test_system_loaders_poll_enabled_entities_only(coordinator, hass):
     coordinator.proxy.get_fs_usage.assert_called_once()
     coordinator.proxy.get_update_status.assert_not_called()
     coordinator.proxy.get_server_online_status.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_multiple_battery_and_dcdc_indices(coordinator, hass):
+    """Every discovered battery and DCDC index is probed and polled."""
+    _set_battery_devices(coordinator, True)
+    _supported_system_probes(coordinator)
+    proxy = coordinator.proxy
+    proxy.get_batteries.return_value = [{"index": 0}, {"index": 2}]
+    proxy.get_battery_cell_voltage_range.side_effect = lambda idx, **kwargs: {
+        "max_cell_voltage": 3.6 + idx * 0.1,
+        "min_cell_voltage": 3.4 + idx * 0.1,
+    }
+    proxy.get_battery_internals.return_value = {"bpm_status": 1}
+    proxy.get_dcdc_count.return_value = 2
+    proxy.get_dcdc_data.side_effect = lambda idx, **kwargs: {
+        "state": "RUN" if idx == 1 else "IDLE",
+        "u_bat": 50 + idx,
+    }
+
+    await coordinator._async_detect_capabilities()
+
+    assert coordinator.battery_indices == [0, 2]
+    assert coordinator.dcdc_indices == [0, 1]
+    assert coordinator.has_capability("battery_cells:0")
+    assert coordinator.has_capability("battery_cells:2")
+    assert coordinator.has_capability("battery_bpm:2")
+    assert coordinator.has_capability("dcdc:0")
+    assert coordinator.has_capability("dcdc:1")
+    proxy.get_battery_cell_voltage_range.assert_any_call(0, retries=0)
+    proxy.get_battery_cell_voltage_range.assert_any_call(2, retries=0)
+    proxy.get_dcdc_data.assert_any_call(1, retries=0)
+
+    for key in (
+        "bat-0-max-cell-voltage",
+        "bat-0-min-cell-voltage",
+        "bat-0-bpm-status",
+        "bat-2-max-cell-voltage",
+        "bat-2-min-cell-voltage",
+        "bat-2-bpm-status",
+    ):
+        _register_hub_entity(hass, coordinator, "sensor", key, enabled=True)
+    for idx in (0, 1):
+        _register_hub_entity(
+            hass, coordinator, "sensor", f"dcdc-{idx}-state", enabled=True
+        )
+
+    await coordinator._load_and_process_battery_extended(
+        include_cells=True, include_bpm=True
+    )
+    await coordinator._load_and_process_dcdc_data()
+    assert coordinator._mydata["bat-0-max-cell-voltage"] == 3.6
+    assert coordinator._mydata["bat-2-min-cell-voltage"] == 3.6
+    assert coordinator._mydata["bat-2-bpm-status"] == 1
+    assert coordinator._mydata["dcdc-1-state"] == "RUN"
+    proxy.get_dcdc_data.assert_any_call(1)
+    proxy.get_battery_cell_voltage_range.assert_any_call(2)
+
+
+@pytest.mark.asyncio
+async def test_battery_and_dcdc_loaders_skip_without_capability(coordinator):
+    """Unsupported per-index capabilities skip polling entirely."""
+    _set_battery_devices(coordinator, True)
+    coordinator._battery_indices = [0]
+    coordinator._dcdc_indices = [0]
+    coordinator._capabilities.update(
+        {"battery_cells:0": False, "battery_bpm:0": False, "dcdc:0": False}
+    )
+    await coordinator._load_and_process_battery_extended(
+        include_cells=True, include_bpm=True
+    )
+    await coordinator._load_and_process_dcdc_data()
+    coordinator.proxy.get_battery_cell_voltage_range.assert_not_called()
+    coordinator.proxy.get_battery_internals.assert_not_called()
+    coordinator.proxy.get_dcdc_data.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_battery_requests_skipped_when_battery_devices_disabled(coordinator):
+    """Default installs without battery devices do not probe or poll batteries."""
+    _supported_system_probes(coordinator)
+    _set_battery_devices(coordinator, False)
+    coordinator.proxy.get_batteries.return_value = [{"index": 0}]
+
+    await coordinator._async_detect_capabilities()
+
+    assert coordinator.battery_indices == []
+    assert not coordinator.has_capability("battery_cells:0")
+    assert not coordinator.has_capability("battery_bpm:0")
+    coordinator.proxy.get_batteries.assert_not_called()
+    coordinator.proxy.get_battery_cell_voltage_range.assert_not_called()
+    coordinator.proxy.get_battery_internals.assert_not_called()
+
+    coordinator._battery_indices = [0]
+    coordinator._capabilities.update({"battery_cells:0": True, "battery_bpm:0": True})
+    await coordinator._load_and_process_battery_extended(
+        include_cells=True, include_bpm=True
+    )
+    coordinator.proxy.get_battery_cell_voltage_range.assert_not_called()
+    coordinator.proxy.get_battery_internals.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_dcdc_and_battery_skip_disabled_entities(coordinator, hass):
+    """Disabled DCDC/battery entities do not cause RSCP polling traffic."""
+    _set_battery_devices(coordinator, True)
+    coordinator._dcdc_indices = [0]
+    coordinator._battery_indices = [0]
+    coordinator._capabilities.update(
+        {
+            "dcdc:0": True,
+            "battery_cells:0": True,
+            "battery_bpm:0": True,
+        }
+    )
+    for key in (
+        "dcdc-0-state",
+        "bat-0-max-cell-voltage",
+        "bat-0-min-cell-voltage",
+        "bat-0-bpm-status",
+    ):
+        _register_hub_entity(hass, coordinator, "sensor", key, enabled=False)
+
+    await coordinator._load_and_process_dcdc_data()
+    await coordinator._load_and_process_battery_extended(
+        include_cells=True, include_bpm=True
+    )
+
+    coordinator.proxy.get_dcdc_data.assert_not_called()
+    coordinator.proxy.get_battery_cell_voltage_range.assert_not_called()
+    coordinator.proxy.get_battery_internals.assert_not_called()
