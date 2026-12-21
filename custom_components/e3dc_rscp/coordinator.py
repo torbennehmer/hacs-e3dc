@@ -2570,6 +2570,33 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             data_value=power,
         )
 
+    # ── Low-risk actions ─────────────────────────────────────────────
+
+    async def async_start_emergency_power_test(self) -> None:
+        """Start an emergency power test."""
+        await self._async_proxy_set(
+            "start emergency power test",
+            self.proxy.start_emergency_power_test,
+        )
+
+    async def async_confirm_errors(self) -> None:
+        """Confirm/acknowledge all current errors."""
+        await self._async_proxy_set("confirm errors", self.proxy.confirm_errors)
+
+    async def async_restart_application(self) -> None:
+        """Restart the E3DC application without rebooting the OS."""
+        await self._async_proxy_set(
+            "restart application", self.proxy.restart_application
+        )
+
+    async def async_abort_wallbox_charging(self, wallbox_index: int) -> None:
+        """Abort an ongoing wallbox charging session."""
+        await self._async_proxy_set(
+            "abort wallbox charging",
+            self.proxy.abort_wallbox_charging,
+            wallbox_index,
+        )
+
     def is_farm_controller(self) -> bool:
         """Return whether the device is a farm controller."""
         return self._isFarmController

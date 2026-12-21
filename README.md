@@ -48,6 +48,7 @@ code.
   - [Numbers](#numbers)
   - [Switches](#switches)
   - [Selects](#selects)
+  - [Buttons](#buttons)
 
 - [Actions](#actions)
   - [Set power limits](#set-power-limits)
@@ -347,6 +348,16 @@ are derived from the device's supported-modes bitmask when available.
 | Regulator strategy | 0, 1, 2 | EMS regulation strategy |
 | Generator mode | 1 = stop/normal operation, 2 = manual start | Generator control (write-only, no read-back tag) |
 
+### Buttons
+
+Low-risk one-shot commands. All other system actions follow in a separate PR.
+
+| Button | Enabled by default | Description |
+|--------|--------------------|-------------|
+| Start emergency power test | yes | Triggers a controlled off-grid test of the backup power system |
+| Confirm errors | yes | Acknowledges currently pending system errors |
+| Restart application | no | Reloads the E3DC application without OS reboot |
+| Abort charging | yes | Stops an active wallbox charging session (per wallbox) |
 
 ## Actions
 

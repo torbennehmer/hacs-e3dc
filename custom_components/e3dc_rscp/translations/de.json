@@ -1015,6 +1015,18 @@
             },
             "wallbox-toggle-wallbox-phases": {
                 "name": "Phasen umschalten"
+            },
+            "start-emergency-power-test": {
+                "name": "Notstromtest starten"
+            },
+            "confirm-errors": {
+                "name": "Fehler quittieren"
+            },
+            "restart-application": {
+                "name": "Applikation neustarten"
+            },
+            "wallbox-abort-charging": {
+                "name": "Ladevorgang abbrechen"
             }
         },
         "number": {

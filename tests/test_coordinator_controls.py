@@ -1,4 +1,4 @@
-"""Tests for configuration controls."""
+"""Tests for configuration controls and low-risk coordinator actions."""
 
 from __future__ import annotations
 
@@ -54,9 +54,9 @@ class TestCoordinatorSetters:
 
     @pytest.mark.asyncio
     async def test_setter_raises_when_device_rejects(self, coordinator):
-        coordinator.proxy.set_regulator_mode.return_value = False
+        coordinator.proxy.confirm_errors.return_value = False
         with pytest.raises(HomeAssistantError, match="device rejected"):
-            await coordinator.async_set_regulator_mode(1)
+            await coordinator.async_confirm_errors()
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -141,6 +141,31 @@ class TestCoordinatorSetters:
         await coordinator.async_set_wallbox_auto_phase_switch(True, 1)
         coordinator.proxy.set_wallbox_auto_phase_switch.assert_called_once_with(True, 1)
         assert coordinator.data["wb1-auto-phase-switch"] is True
+
+    @pytest.mark.asyncio
+    async def test_low_risk_actions_success(self, coordinator):
+        coordinator.proxy.start_emergency_power_test.return_value = True
+        coordinator.proxy.confirm_errors.return_value = True
+        coordinator.proxy.restart_application.return_value = True
+        coordinator.proxy.abort_wallbox_charging.return_value = True
+
+        await coordinator.async_start_emergency_power_test()
+        await coordinator.async_confirm_errors()
+        await coordinator.async_restart_application()
+        await coordinator.async_abort_wallbox_charging(0)
+
+        coordinator.proxy.start_emergency_power_test.assert_called_once()
+        coordinator.proxy.confirm_errors.assert_called_once()
+        coordinator.proxy.restart_application.assert_called_once()
+        coordinator.proxy.abort_wallbox_charging.assert_called_once_with(0)
+
+    @pytest.mark.asyncio
+    async def test_low_risk_action_error(self, coordinator):
+        coordinator.proxy.abort_wallbox_charging.side_effect = HomeAssistantError(
+            "Communication Failure: E3DC not available"
+        )
+        with pytest.raises(HomeAssistantError, match="abort wallbox charging"):
+            await coordinator.async_abort_wallbox_charging(0)
 
 
 class TestControlReadbackLoading:

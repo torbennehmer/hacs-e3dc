@@ -1770,3 +1770,76 @@ class E3DCProxy:
             power,
             "set PVI derate power",
         )
+
+    # ── Low-risk actions ────────────────────────────────────────────────
+
+    @e3dc_call
+    def start_emergency_power_test(self) -> bool:
+        """Start an emergency power test."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_START_EMERGENCYPOWER_TEST, RscpType.Bool, True),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.EMS_START_EMERGENCYPOWER_TEST,),
+            True,
+            "start emergency power test",
+            allow_none=True,
+        )
+        return True
+
+    @e3dc_call
+    def confirm_errors(self) -> bool:
+        """Confirm/acknowledge all current errors."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.EMS_REQ_CONFIRM_ERRORS, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.EMS_CONFIRM_ERRORS,),
+            True,
+            "confirm errors",
+            allow_none=True,
+        )
+        return True
+
+    @e3dc_call
+    def abort_wallbox_charging(self, wallbox_index: int) -> bool:
+        """Abort an ongoing wallbox charging session."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.WB_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.WB_INDEX, RscpType.UChar8, wallbox_index),
+                    (RscpTag.WB_REQ_SET_ABORT_CHARGING, RscpType.Bool, True),
+                ],
+            ),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.WB_SET_ABORT_CHARGING, RscpTag.WB_ABORT_CHARGING),
+            True,
+            "abort wallbox charging",
+            allow_none=True,
+        )
+        return True
+
+    @e3dc_call
+    def restart_application(self) -> bool:
+        """Restart the E3DC application (no OS reboot)."""
+        result = self.e3dc.sendRequest(
+            (RscpTag.SYS_REQ_RESTART_APPLICATION, RscpType.NoneType, None),
+            keepAlive=True,
+        )
+        _validate_write_response(
+            result,
+            (RscpTag.SYS_RESTART_APPLICATION,),
+            True,
+            "restart application",
+            allow_none=True,
+        )
+        return True

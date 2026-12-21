@@ -328,6 +328,28 @@ class TestConfigurationWrites:
             (RscpTag.PVI_REQ_DERATE_TO_POWER, RscpType.Uint32, 5000),
         ]
 
+    def test_abort_wallbox_charging_uses_set_tag_and_bool(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = ("WB_SET_ABORT_CHARGING", "Bool", True)
+        assert proxy.abort_wallbox_charging(2) is True
+        request = e3dc.sendRequest.call_args.args[0]
+        assert request[0] is RscpTag.WB_REQ_DATA
+        assert request[2] == [
+            (RscpTag.WB_INDEX, RscpType.UChar8, 2),
+            (RscpTag.WB_REQ_SET_ABORT_CHARGING, RscpType.Bool, True),
+        ]
+
+    def test_start_emergency_power_test_uses_bool(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = ("EMS_START_EMERGENCYPOWER_TEST", "UChar8", 1)
+        assert proxy.start_emergency_power_test() is True
+        request = e3dc.sendRequest.call_args.args[0]
+        assert request == (
+            RscpTag.EMS_REQ_START_EMERGENCYPOWER_TEST,
+            RscpType.Bool,
+            True,
+        )
+
     def test_wallbox_auto_phase_getter_and_setter(self):
         proxy, e3dc = _make_proxy()
         e3dc.sendRequest.return_value = (
@@ -462,3 +484,100 @@ class TestWriteResponseValidation:
         e3dc.sendRequest.return_value = ("BAT_REQ_DATA", "Container", [])
         with pytest.raises(HomeAssistantError, match="missing acknowledgement"):
             proxy.set_battery_training_mode(True)
+
+
+class TestActionAcknowledgement:
+    """Action commands must validate their acknowledgement, including containers."""
+
+    @pytest.mark.parametrize(
+        ("method", "args", "response_tag"),
+        [
+            (
+                "start_emergency_power_test",
+                (),
+                RscpTag.EMS_START_EMERGENCYPOWER_TEST,
+            ),
+            ("confirm_errors", (), RscpTag.EMS_CONFIRM_ERRORS),
+            (
+                "abort_wallbox_charging",
+                (0,),
+                RscpTag.WB_SET_ABORT_CHARGING,
+            ),
+            ("restart_application", (), RscpTag.SYS_RESTART_APPLICATION),
+        ],
+    )
+    @pytest.mark.parametrize("payload", [None, True, 1])
+    def test_none_and_positive_payload_succeed(
+        self, method, args, response_tag, payload
+    ):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = (response_tag.name, "NoneType", payload)
+
+        assert getattr(proxy, method)(*args) is True
+
+    @pytest.mark.parametrize(
+        ("method", "args", "response_tag"),
+        [
+            (
+                "start_emergency_power_test",
+                (),
+                RscpTag.EMS_START_EMERGENCYPOWER_TEST,
+            ),
+            ("confirm_errors", (), RscpTag.EMS_CONFIRM_ERRORS),
+            (
+                "abort_wallbox_charging",
+                (0,),
+                RscpTag.WB_SET_ABORT_CHARGING,
+            ),
+            ("restart_application", (), RscpTag.SYS_RESTART_APPLICATION),
+        ],
+    )
+    @pytest.mark.parametrize("payload", [False, 0])
+    def test_explicit_false_payload_is_rejected(
+        self, method, args, response_tag, payload
+    ):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = (response_tag.name, "Bool", payload)
+
+        with pytest.raises(HomeAssistantError, match="rejected command"):
+            getattr(proxy, method)(*args)
+
+    def test_unexpected_scalar_response_tag_is_rejected(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = ("ACK", "Bool", True)
+
+        with pytest.raises(HomeAssistantError, match="unexpected response tag"):
+            proxy.confirm_errors()
+
+    def test_nested_container_acknowledgement(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = (
+            "WB_REQ_DATA",
+            "Container",
+            [
+                ("WB_INDEX", "UChar8", 0),
+                ("WB_SET_ABORT_CHARGING", "Bool", True),
+            ],
+        )
+        assert proxy.abort_wallbox_charging(0) is True
+
+        e3dc.sendRequest.return_value = (
+            "WB_REQ_DATA",
+            "Container",
+            [
+                ("WB_INDEX", "UChar8", 0),
+                ("WB_SET_ABORT_CHARGING", "Bool", False),
+            ],
+        )
+        with pytest.raises(HomeAssistantError, match="rejected command"):
+            proxy.abort_wallbox_charging(0)
+
+    def test_container_without_ack_tag_is_rejected(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = (
+            "WB_REQ_DATA",
+            "Container",
+            [("WB_INDEX", "UChar8", 0)],
+        )
+        with pytest.raises(HomeAssistantError, match="missing acknowledgement"):
+            proxy.abort_wallbox_charging(0)

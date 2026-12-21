@@ -937,6 +937,18 @@
       },
       "wallbox-toggle-wallbox-phases": {
         "name": "Toggle phases"
+      },
+      "start-emergency-power-test": {
+        "name": "Start emergency power test"
+      },
+      "confirm-errors": {
+        "name": "Confirm errors"
+      },
+      "restart-application": {
+        "name": "Restart application"
+      },
+      "wallbox-abort-charging": {
+        "name": "Abort charging"
       }
     },
     "number": {
