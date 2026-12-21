@@ -161,9 +161,20 @@ class E3DCBatteryManager:
                 )
                 return
 
+            if not isinstance(batteries_config, list):
+                _LOGGER.debug(
+                    "Battery configuration returned unexpected payload: %s",
+                    batteries_config,
+                )
+                batteries_config = []
+
             try:
                 battery_data: Any = await self.hass.async_add_executor_job(
-                    self.proxy.get_battery_data
+                    self.proxy.get_battery_data,
+                    [
+                        battery_config.get("index", 0)
+                        for battery_config in batteries_config
+                    ],
                 )
             except HomeAssistantError as ex:
                 _LOGGER.warning(
@@ -171,13 +182,6 @@ class E3DCBatteryManager:
                     ex,
                 )
                 battery_data = None
-
-            if not isinstance(batteries_config, list):
-                _LOGGER.debug(
-                    "Battery configuration returned unexpected payload: %s",
-                    batteries_config,
-                )
-                batteries_config = []
 
             battery_details_by_pack: dict[int, dict[str, Any]] = {}
             if isinstance(battery_data, list):
@@ -309,9 +313,12 @@ class E3DCBatteryManager:
         """Load and process battery module data."""
         data: Any | None = battery_data
         if data is None:
+            if not self._battery_packs:
+                return
             try:
                 data = await self.hass.async_add_executor_job(
-                    self.proxy.get_battery_data
+                    self.proxy.get_battery_data,
+                    [pack["index"] for pack in self._battery_packs],
                 )
             except HomeAssistantError as ex:
                 _LOGGER.warning(

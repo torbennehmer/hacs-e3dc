@@ -331,26 +331,20 @@ class E3DCProxy:
     @e3dc_call
     def get_batteries(self) -> list[dict[str, Any]]:
         """Return general information about installed batteries."""
-        return self.e3dc.get_batteries()
+        return self.e3dc.get_batteries(keepAlive=True)
 
     @e3dc_call
-    def get_battery_data(self) -> list[dict[str, Any]]:
-        """Return sensor data for all installed battery packs."""
-        # Get battery configuration to determine how many packs exist
-        batteries_config = self.e3dc.get_batteries()
+    def get_battery_data(self, pack_indices: list[int]) -> list[dict[str, Any]]:
+        """Return sensor data for the given battery packs.
 
-        if not isinstance(batteries_config, list) or len(batteries_config) == 0:
-            # No batteries configured, return empty list
-            return []
-
-        # Fetch data for each battery pack
-        battery_data_list = []
-        for battery_config in batteries_config:
-            pack_index = battery_config.get("index", 0)
-            pack_data = self.e3dc.get_battery_data(batIndex=pack_index)
-            battery_data_list.append(pack_data)
-
-        return battery_data_list
+        The pack layout comes from get_batteries() and is not scanned again
+        here: the E3DC answers every unused pack index with an error, and pye3dc
+        closes the connection on each of them.
+        """
+        return [
+            self.e3dc.get_battery_data(batIndex=pack_index, keepAlive=True)
+            for pack_index in pack_indices
+        ]
 
     def _pvi_value(self, req: Any, tag: RscpTag) -> float | None:
         """Extract a PVI_VALUE float from a tagged response container."""
