@@ -1200,7 +1200,11 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _load_and_process_remaining_battery_power(self) -> None:
         """Load remaining battery charge/discharge power."""
-        if not self.has_capability("ems_remaining"):
+        if not self.has_capability("ems_remaining") or not (
+            self._has_enabled_hub_entities(
+                ("ems-remaining-charge-power", "ems-remaining-discharge-power")
+            )
+        ):
             return
         try:
             data = await self.hass.async_add_executor_job(
@@ -1218,7 +1222,11 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _load_and_process_ems_limits(self) -> None:
         """Load used charge/discharge limits."""
-        if not self.has_capability("ems_limits"):
+        if not self.has_capability("ems_limits") or not (
+            self._has_enabled_hub_entities(
+                ("ems-used-charge-limit", "ems-used-discharge-limit")
+            )
+        ):
             return
         try:
             data = await self.hass.async_add_executor_job(
@@ -1232,7 +1240,9 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _load_and_process_generator_state(self) -> None:
         """Load generator state."""
-        if not self.has_capability("generator"):
+        if not self.has_capability("generator") or not (
+            self._has_enabled_hub_entities(("ems-generator-state",))
+        ):
             return
         try:
             data = await self.hass.async_add_executor_job(
@@ -1261,7 +1271,9 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ),
         )
         for capability, key, getter in readers:
-            if not self.has_capability(capability):
+            if not self.has_capability(capability) or not (
+                self._has_enabled_hub_entities((key,))
+            ):
                 continue
             try:
                 value = await self.hass.async_add_executor_job(getter)
