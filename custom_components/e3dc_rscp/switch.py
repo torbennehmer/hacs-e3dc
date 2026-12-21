@@ -13,6 +13,7 @@ from homeassistant.components.switch import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -32,11 +33,20 @@ class E3DCSwitchEntityDescription(SwitchEntityDescription):
     enabling_depends_on_wallbox: bool = False
     available_fn: Callable[[E3DCCoordinator], bool] | None = None
     async_turn_on_action: (
-        Callable[[E3DCCoordinator], Coroutine[Any, Any, bool]] | None
+        Callable[[E3DCCoordinator], Coroutine[Any, Any, Any]] | None
     ) = None
     async_turn_off_action: (
-        Callable[[E3DCCoordinator], Coroutine[Any, Any, bool]] | None
+        Callable[[E3DCCoordinator], Coroutine[Any, Any, Any]] | None
     ) = None
+
+
+# Maps optional capabilities to the switch keys they gate.
+_SWITCH_CAPABILITY_KEYS: dict[str, str] = {
+    "ems-ep-wallbox-allow": "ep_wallbox",
+    "ems-error-buzzer": "error_buzzer",
+    "pvi-device-silence": "pvi_device_silence",
+    "bat-training-mode": "battery_training",
+}
 
 
 SWITCHES: Final[tuple[E3DCSwitchEntityDescription, ...]] = (
@@ -116,6 +126,67 @@ SWITCHES: Final[tuple[E3DCSwitchEntityDescription, ...]] = (
             coordinator.async_set_wallbox_enforce_power_assignment(False)
         ),
     ),
+    # ── System config switches ─────────────────────────────────────────
+    E3DCSwitchEntityDescription(
+        key="ems-ep-wallbox-allow",
+        translation_key="ems-ep-wallbox-allow",
+        on_icon="mdi:ev-station",
+        off_icon="mdi:ev-station-off",
+        device_class=SwitchDeviceClass.SWITCH,
+        entity_category=EntityCategory.CONFIG,
+        enabling_depends_on_wallbox=True,
+        async_turn_on_action=lambda coordinator: coordinator.async_set_ep_wallbox_allow(
+            True
+        ),
+        async_turn_off_action=lambda coordinator: (
+            coordinator.async_set_ep_wallbox_allow(False)
+        ),
+    ),
+    E3DCSwitchEntityDescription(
+        key="ems-error-buzzer",
+        translation_key="ems-error-buzzer",
+        on_icon="mdi:volume-high",
+        off_icon="mdi:volume-off",
+        device_class=SwitchDeviceClass.SWITCH,
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+        async_turn_on_action=lambda coordinator: coordinator.async_set_error_buzzer(
+            True
+        ),
+        async_turn_off_action=lambda coordinator: coordinator.async_set_error_buzzer(
+            False
+        ),
+    ),
+    E3DCSwitchEntityDescription(
+        key="pvi-device-silence",
+        translation_key="pvi-device-silence",
+        on_icon="mdi:volume-off",
+        off_icon="mdi:volume-high",
+        device_class=SwitchDeviceClass.SWITCH,
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+        async_turn_on_action=lambda coordinator: (
+            coordinator.async_set_pvi_device_silence(True)
+        ),
+        async_turn_off_action=lambda coordinator: (
+            coordinator.async_set_pvi_device_silence(False)
+        ),
+    ),
+    E3DCSwitchEntityDescription(
+        key="bat-training-mode",
+        translation_key="bat-training-mode",
+        on_icon="mdi:account-school",
+        off_icon="mdi:account-school-outline",
+        device_class=SwitchDeviceClass.SWITCH,
+        entity_category=EntityCategory.CONFIG,
+        entity_registry_enabled_default=False,
+        async_turn_on_action=lambda coordinator: (
+            coordinator.async_set_battery_training_mode(True)
+        ),
+        async_turn_off_action=lambda coordinator: (
+            coordinator.async_set_battery_training_mode(False)
+        ),
+    ),
 )
 
 
@@ -128,6 +199,9 @@ async def async_setup_entry(
     entities: list[E3DCSwitch] = []
     wallboxes_present = len(coordinator.wallboxes) > 0
     for description in SWITCHES:
+        capability = _SWITCH_CAPABILITY_KEYS.get(description.key)
+        if capability is not None and not coordinator.has_capability(capability):
+            continue
         # If enabling_depends_on_wallbox, set entity_registry_enabled_default accordingly
         if getattr(description, "enabling_depends_on_wallbox", False):
             # Create a new instance with the correct flag
@@ -191,6 +265,31 @@ async def async_setup_entry(
             )
         )
 
+        if coordinator.has_wallbox_capability(wallbox["index"], "wallbox_auto_phase"):
+            wallbox_auto_phase_description = E3DCSwitchEntityDescription(
+                key=f"{wallbox_key}-auto-phase-switch",
+                translation_key="wallbox-auto-phase-switch",
+                on_icon="mdi:swap-horizontal-bold",
+                off_icon="mdi:swap-horizontal",
+                device_class=SwitchDeviceClass.SWITCH,
+                entity_category=EntityCategory.CONFIG,
+                entity_registry_enabled_default=False,
+                async_turn_on_action=lambda coordinator, index=wallbox["index"]: (
+                    coordinator.async_set_wallbox_auto_phase_switch(True, index)
+                ),
+                async_turn_off_action=lambda coordinator, index=wallbox["index"]: (
+                    coordinator.async_set_wallbox_auto_phase_switch(False, index)
+                ),
+            )
+            entities.append(
+                E3DCSwitch(
+                    coordinator,
+                    wallbox_auto_phase_description,
+                    unique_id,
+                    wallbox["deviceInfo"],
+                )
+            )
+
     async_add_entities(entities)
 
 
@@ -249,18 +348,28 @@ class E3DCSwitch(CoordinatorEntity, SwitchEntity):
         self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        """Turn off the switch asynchronnously."""
-        if self.entity_description.async_turn_on_action is not None:
-            self._attr_is_on = True
-            self.async_write_ha_state()
-            await self.entity_description.async_turn_on_action(self.coordinator)
+        """Turn on the switch after the write succeeded."""
+        action = self.entity_description.async_turn_on_action
+        if action is None:
+            return
+        result = await action(self.coordinator)
+        if result is False:
+            raise HomeAssistantError(f"Failed to turn on {self.entity_description.key}")
+        self._attr_is_on = True
+        self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Turn on the switch asynchronnously."""
-        if self.entity_description.async_turn_off_action is not None:
-            self._attr_is_on = False
-            self.async_write_ha_state()
-            await self.entity_description.async_turn_off_action(self.coordinator)
+        """Turn off the switch after the write succeeded."""
+        action = self.entity_description.async_turn_off_action
+        if action is None:
+            return
+        result = await action(self.coordinator)
+        if result is False:
+            raise HomeAssistantError(
+                f"Failed to turn off {self.entity_description.key}"
+            )
+        self._attr_is_on = False
+        self.async_write_ha_state()
 
     @property
     def device_info(self) -> DeviceInfo:
