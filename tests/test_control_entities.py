@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from homeassistant.exceptions import HomeAssistantError
 
+from custom_components.e3dc_rscp import button as button_platform
 from custom_components.e3dc_rscp import number as number_platform
 from custom_components.e3dc_rscp import select as select_platform
 from custom_components.e3dc_rscp import switch as switch_platform
@@ -210,6 +211,42 @@ class TestNumberEntity:
             await entity.async_set_native_value(500)
 
 
+class TestButtonEntity:
+    """Buttons propagate failures instead of silently ignoring them."""
+
+    def _description(self, **overrides):
+        values = {
+            "key": "confirm-errors",
+            "translation_key": "confirm-errors",
+        }
+        values.update(overrides)
+        return button_platform.E3DCButtonEntityDescription(**values)
+
+    @pytest.mark.asyncio
+    async def test_error_propagates(self, coordinator):
+        description = self._description(
+            async_press_action=AsyncMock(side_effect=HomeAssistantError("write failed"))
+        )
+        entity = button_platform.E3DCButton(coordinator, description, "uid", {})
+        with pytest.raises(HomeAssistantError):
+            await entity.async_press()
+
+    @pytest.mark.asyncio
+    async def test_false_result_raises(self, coordinator):
+        description = self._description(
+            async_press_action=AsyncMock(return_value=False)
+        )
+        entity = button_platform.E3DCButton(coordinator, description, "uid", {})
+        with pytest.raises(HomeAssistantError):
+            await entity.async_press()
+
+    @pytest.mark.asyncio
+    async def test_success(self, coordinator):
+        description = self._description(async_press_action=AsyncMock(return_value=None))
+        entity = button_platform.E3DCButton(coordinator, description, "uid", {})
+        await entity.async_press()
+
+
 class TestControlDefinitions:
     """Entity definitions, defaults and capability mappings."""
 
@@ -273,6 +310,19 @@ class TestControlDefinitions:
         for key in ("ems-error-buzzer", "pvi-device-silence", "bat-training-mode"):
             assert descriptions[key].entity_registry_enabled_default is False
 
+    def test_button_definitions(self):
+        descriptions = {
+            description.key: description for description in button_platform.BUTTONS
+        }
+        assert {
+            "start-emergency-power-test",
+            "confirm-errors",
+            "restart-application",
+        }.issubset(descriptions)
+        assert (
+            descriptions["restart-application"].entity_registry_enabled_default is False
+        )
+
     @pytest.mark.parametrize("language", ["en", "de", "strings"])
     def test_control_translations(self, language):
         if language == "strings":
@@ -301,7 +351,7 @@ class TestControlDefinitions:
             "restart-application",
             "wallbox-abort-charging",
         ):
-            assert key not in entity.get("button", {})
+            assert key in entity["button"]
         for key in (
             "ems-regulator-mode",
             "ems-regulator-strategy",
