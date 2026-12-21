@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-import sys
 from unittest.mock import MagicMock
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).parents[1]))
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.e3dc_rscp.const import CONF_RSCPKEY, DOMAIN
 from custom_components.e3dc_rscp.coordinator import E3DCCoordinator

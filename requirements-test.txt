@@ -1,4 +1,4 @@
 -r requirements.txt
 -r requirements-dev.txt
-pytest
-pytest-homeassistant-custom-component
+pytest==9.2.0
+pytest-homeassistant[bluetooth]==2026.12.3
