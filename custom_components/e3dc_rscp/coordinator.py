@@ -1,5 +1,6 @@
 """Coordinator for E3DC integration."""
 
+import asyncio
 from datetime import timedelta, datetime
 from functools import partial
 import logging
@@ -53,7 +54,11 @@ from .db_history import (
     next_month_start,
     next_year_start,
 )
-from .e3dc_proxy import E3DCFeatureUnsupportedError, E3DCProxy
+from .e3dc_proxy import (
+    E3DCAlreadyInUseError,
+    E3DCFeatureUnsupportedError,
+    E3DCProxy,
+)
 from .battery_manager import E3DCBatteryManager, E3DCBattery, E3DCBatteryPack
 
 _LOGGER = logging.getLogger(__name__)
@@ -131,6 +136,10 @@ def _capability_value_valid(value: Any) -> bool:
         return bool(value.strip())
     return True
 
+
+# Delays in seconds before retrying a set power request the E3DC rejected with
+# RSCP_ERR_ALREADY_IN_USE. pye3dc's immediate retries do not get past it.
+_SET_POWER_ALREADY_IN_USE_RETRY_DELAYS: Final[tuple[float, ...]] = (0.5, 1.0, 2.0)
 
 # Maps the system status flags as delivered by get_system_status() onto our
 # coordinator data keys. All of them are booleans describing the current state of
@@ -221,6 +230,7 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
         self._stop_set_power_mode = None
+        self._set_power_lock = asyncio.Lock()
         hass.bus.async_listen_once(
             EventType("homeassistant_stop"), self._shutdown_power_mode
         )
@@ -1521,30 +1531,70 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._mydata["set-power-mode"] = SetPowerMode.NORMAL.value
         self._mydata["set-power-value"] = None
 
-    async def _async_set_power(self, keepAlive: bool = True) -> None:
-        """Set the power mode and value based on the current state."""
-        _LOGGER.debug(
-            "Setting power mode: %s at %s W",
-            SetPowerMode.get_enum(self._mydata["set-power-mode"]).name,
-            self._mydata["set-power-value"],
-        )
+    async def _async_refresh_power_mode(self, _now: datetime) -> None:
+        """Refresh the power mode unless a set power request is still running."""
+        if self._set_power_lock.locked():
+            _LOGGER.debug("Set power request still running, skipping refresh")
+            return
+        await self._async_set_power()
 
-        try:
-            await self.hass.async_add_executor_job(
-                self.proxy.set_power_mode,
-                int(self._mydata["set-power-mode"]),
-                self._mydata["set-power-value"],
-            )
-            power_mode_str: str = str(
-                await self.hass.async_add_executor_job(self.proxy.get_power_mode)
-            )
+    async def _async_set_power(self) -> None:
+        """Set the power mode and value based on the current state.
+
+        Mode and value are read again before every attempt, so a delayed retry
+        never sends an outdated target or restarts a power mode that has been
+        stopped in the meantime.
+        """
+        async with self._set_power_lock:
+            retries = 3
+            delays = iter(_SET_POWER_ALREADY_IN_USE_RETRY_DELAYS)
+            while True:
+                mode = self._mydata["set-power-mode"]
+                value = self._mydata["set-power-value"]
+                if mode == SetPowerMode.NORMAL.value:
+                    _LOGGER.debug("Power mode is normal, not sending set power")
+                    return
+
+                _LOGGER.debug(
+                    "Setting power mode: %s at %s W",
+                    SetPowerMode.get_enum(mode).name,
+                    value,
+                )
+                try:
+                    await self.hass.async_add_executor_job(
+                        self.proxy.set_power_mode, int(mode), value, retries
+                    )
+                    break
+                except E3DCAlreadyInUseError as ex:
+                    delay = next(delays, None)
+                    if delay is None:
+                        _LOGGER.warning("Failed set power mode: %s", ex)
+                        return
+                    _LOGGER.debug(
+                        "E3DC rejected set power with RSCP_ERR_ALREADY_IN_USE, "
+                        "retrying in %.1f s",
+                        delay,
+                    )
+                    # Immediate retries never got past ALREADY_IN_USE and each
+                    # one costs a reconnect, so delayed attempts are sent once.
+                    retries = 0
+                    await asyncio.sleep(delay)
+                except HomeAssistantError as ex:
+                    _LOGGER.warning("Failed set power mode: %s", ex)
+                    return
+
+            try:
+                power_mode_str: str = str(
+                    await self.hass.async_add_executor_job(self.proxy.get_power_mode)
+                )
+            except HomeAssistantError as ex:
+                _LOGGER.warning("Failed set power mode: %s", ex)
+                return
             if PowerMode.has_value(str(power_mode_str)):
                 self._mydata["power-mode"] = power_mode_str
             else:
                 _LOGGER.debug("Unknown power mode %s", power_mode_str)
                 self._mydata["power-mode"] = f"Power mode {power_mode_str}"
-        except HomeAssistantError as ex:
-            _LOGGER.warning("Failed set power mode: %s", ex)
 
     async def async_set_power_mode(self, mode: SetPowerMode, value: int | None) -> None:
         """Set the power mode and value."""
@@ -1557,10 +1607,14 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if mode != SetPowerMode.NORMAL:
                 _LOGGER.debug("Starting power mode")
                 await self._async_set_power()
-                if self._stop_set_power_mode is None:
+                # A normal mode request may have arrived while we were waiting.
+                if (
+                    self._stop_set_power_mode is None
+                    and self._mydata["set-power-mode"] != SetPowerMode.NORMAL.value
+                ):
                     self._stop_set_power_mode = async_track_time_interval(
                         self.hass,
-                        self._async_set_power,
+                        self._async_refresh_power_mode,
                         timedelta(seconds=10),
                         cancel_on_shutdown=True,
                     )
