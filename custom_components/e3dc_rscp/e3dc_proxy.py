@@ -155,15 +155,13 @@ class E3DCProxy:
         result: dict[str, Any] = {}
         result["active"] = rscpFindTag(data, RscpTag.EMS_MANUAL_CHARGE_ACTIVE)[2]
 
-        # These seem to be kAh per individual cell, so this is considered very strange.
-        # To get this working for a start, we assume 3,65 V per cell, taking my own unit
-        # as a base, but this obviously will need some real work to base this on
-        # current voltages.
-        # Round to Watts, this should prevent negative values in the magnitude of 10^-6,
-        # which are probably floating point errors.
+        # The counter reports the energy charged so far in Wh (verified against a
+        # 200 Wh manual charge: the counter ends at ~200 and matches the integrated
+        # battery charge power). Convert to kWh and round to Wh, this should prevent
+        # negative values in the magnitude of 10^-6, which are probably floating
+        # point errors.
         tmp = rscpFindTag(data, RscpTag.EMS_MANUAL_CHARGE_ENERGY_COUNTER)[2]
-        powerfactor = 3.65
-        result["energy"] = round(tmp * powerfactor, 3)
+        result["energy"] = round(tmp / 1000, 3)
 
         # The timestamp seem to correctly show the UTC Date when manual charging started
         # Not yet enabled, just for reference.
