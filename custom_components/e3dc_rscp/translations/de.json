@@ -992,6 +992,21 @@
                     "on": "Gesperrt",
                     "off": "Erlaubt"
                 }
+            },
+            "ems-ep-wallbox-allow": {
+                "name": "Wallbox bei Notstrom"
+            },
+            "ems-error-buzzer": {
+                "name": "Fehler-Summer"
+            },
+            "pvi-device-silence": {
+                "name": "Wechselrichter lautlos"
+            },
+            "bat-training-mode": {
+                "name": "Batterie-Trainingsmodus"
+            },
+            "wallbox-auto-phase-switch": {
+                "name": "Auto-Phasenumschaltung"
             }
         },
         "button": {
@@ -1011,6 +1026,45 @@
             },
             "emergency-power-reserve": {
                 "name": "Notstromreserve"
+            },
+            "ems-peak-shaving-power": {
+                "name": "Peak-Shaving Begrenzung"
+            },
+            "ems-ep-delay": {
+                "name": "Notstrom-Verzögerung"
+            },
+            "pvi-derate-to-power": {
+                "name": "Wechselrichter Leistungsbegrenzung"
+            }
+        },
+        "select": {
+            "ems-regulator-mode": {
+                "name": "Regler-Modus",
+                "state": {
+                    "0": "Modus 0",
+                    "1": "Modus 1",
+                    "2": "Modus 2",
+                    "3": "Modus 3",
+                    "4": "Modus 4",
+                    "5": "Modus 5",
+                    "6": "Modus 6",
+                    "7": "Modus 7"
+                }
+            },
+            "ems-regulator-strategy": {
+                "name": "Regler-Strategie",
+                "state": {
+                    "0": "Strategie 0",
+                    "1": "Strategie 1",
+                    "2": "Strategie 2"
+                }
+            },
+            "ems-generator-mode": {
+                "name": "Generator-Modus",
+                "state": {
+                    "1": "Generator stoppen (Normalbetrieb)",
+                    "2": "Generator manuell starten"
+                }
             }
         }
     },

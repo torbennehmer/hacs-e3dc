@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from e3dc._rscpTags import RscpTag, RscpType
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.e3dc_rscp.const import CONF_RSCPKEY
 from custom_components.e3dc_rscp.e3dc_proxy import E3DCProxy
@@ -245,3 +246,219 @@ class TestMonitoringGetters:
             "bat-charge-limit": 1100,
             "bat-discharge-limit": 800,
         }
+
+
+class TestConfigurationWrites:
+    """Writes use the RSCP data types defined by the protocol."""
+
+    @pytest.mark.parametrize(
+        ("method", "args", "tag", "rscp_type", "value"),
+        [
+            (
+                "set_generator_mode",
+                (2,),
+                RscpTag.EMS_REQ_SET_GENERATOR_MODE,
+                RscpType.Uint32,
+                2,
+            ),
+            (
+                "set_regulator_mode",
+                (1,),
+                RscpTag.EMS_REQ_SET_REGULATOR_MODE,
+                RscpType.Uint32,
+                1,
+            ),
+            (
+                "set_regulator_strategy",
+                (2,),
+                RscpTag.EMS_REQ_SET_REGULATOR_STRATEGY,
+                RscpType.Uint32,
+                2,
+            ),
+            ("set_ep_delay", (30,), RscpTag.EMS_REQ_SET_EP_DELAY, RscpType.UChar8, 30),
+            (
+                "set_peak_shaving_power",
+                (4000,),
+                RscpTag.EMS_REQ_SET_PEAK_SHAVING_POWER,
+                RscpType.Uint32,
+                4000,
+            ),
+            (
+                "set_ep_wallbox_allow",
+                (True,),
+                RscpTag.EMS_REQ_SET_EP_WALLBOX_ALLOW,
+                RscpType.Bool,
+                True,
+            ),
+            (
+                "set_error_buzzer_enabled",
+                (False,),
+                RscpTag.EMS_REQ_SET_ERROR_BUZZER_ENABLED,
+                RscpType.Bool,
+                False,
+            ),
+        ],
+    )
+    def test_simple_setters(self, method, args, tag, rscp_type, value):
+        proxy, e3dc = _make_proxy()
+        getattr(proxy, method)(*args)
+        request = e3dc.sendRequest.call_args.args[0]
+        assert request == (tag, rscp_type, value)
+
+    @pytest.mark.parametrize("enabled", [True, False])
+    def test_battery_training_mode_container(self, enabled):
+        proxy, e3dc = _make_proxy()
+        proxy.set_battery_training_mode(enabled)
+        request = e3dc.sendRequest.call_args.args[0]
+        assert request[0] is RscpTag.BAT_REQ_DATA
+        assert request[1] is RscpType.Container
+        assert request[2] == [
+            (RscpTag.BAT_INDEX, RscpType.Uint16, 0),
+            (RscpTag.BAT_REQ_SET_TRAINING_MODE, RscpType.Bool, enabled),
+        ]
+
+    def test_pvi_derate_uses_uint32_container(self):
+        proxy, e3dc = _make_proxy()
+        proxy.set_pvi_derate_to_power(5000)
+        request = e3dc.sendRequest.call_args.args[0]
+        assert request[0] is RscpTag.PVI_REQ_DATA
+        assert request[1] is RscpType.Container
+        assert request[2] == [
+            (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+            (RscpTag.PVI_REQ_DERATE_TO_POWER, RscpType.Uint32, 5000),
+        ]
+
+    def test_wallbox_auto_phase_getter_and_setter(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = (
+            "WB_REQ_DATA",
+            "Container",
+            [("WB_AUTO_PHASE_SWITCH_ENABLED", "Bool", True)],
+        )
+        assert proxy.get_wallbox_auto_phase_switch(1) is True
+        request = e3dc.sendRequest.call_args.args[0]
+        assert request[2] == [
+            (RscpTag.WB_INDEX, RscpType.UChar8, 1),
+            (RscpTag.WB_REQ_AUTO_PHASE_SWITCH_ENABLED, RscpType.NoneType, None),
+        ]
+
+        e3dc.sendRequest.return_value = (
+            "WB_REQ_DATA",
+            "Container",
+            [("WB_AUTO_PHASE_SWITCH_ENABLED", "Bool", False)],
+        )
+        proxy.set_wallbox_auto_phase_switch(False, 1)
+        request = e3dc.sendRequest.call_args.args[0]
+        assert request[2] == [
+            (RscpTag.WB_INDEX, RscpType.UChar8, 1),
+            (
+                RscpTag.WB_REQ_SET_AUTO_PHASE_SWITCH_ENABLED,
+                RscpType.Bool,
+                False,
+            ),
+        ]
+
+    def test_pvi_device_silence_getter_uses_container(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = (
+            "PVI_REQ_DATA",
+            "Container",
+            [("PVI_DEVICE_SILENCE", "Bool", True)],
+        )
+        assert proxy.get_pvi_device_silence() is True
+        request = e3dc.sendRequest.call_args.args[0]
+        assert request[0] is RscpTag.PVI_REQ_DATA
+        assert request[2] == [
+            (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+            (RscpTag.PVI_REQ_DEVICE_SILENCE, RscpType.NoneType, None),
+        ]
+
+
+class TestWriteResponseValidation:
+    """Successful transport is not enough; the device must acknowledge writes."""
+
+    def test_scalar_response_mismatch_is_rejected(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = (
+            "EMS_SET_REGULATOR_MODE",
+            "UChar8",
+            0,
+        )
+        with pytest.raises(HomeAssistantError, match="rejected command"):
+            proxy.set_regulator_mode(1)
+
+    def test_scalar_response_matching_value_succeeds(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = (
+            "EMS_SET_REGULATOR_MODE",
+            "UChar8",
+            1,
+        )
+        proxy.set_regulator_mode(1)
+
+    def test_scalar_response_unexpected_tag_is_rejected(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = ("EMS_REGULATOR_MODE", "UChar8", 1)
+        with pytest.raises(HomeAssistantError, match="unexpected response tag"):
+            proxy.set_regulator_mode(1)
+
+    def test_ep_delay_response_with_float_noise_succeeds(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = ("EMS_SET_EP_DELAY", "UChar8", 30.002)
+        proxy.set_ep_delay(30)
+
+    def test_boolean_false_response_is_valid_echo(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = (
+            "EMS_SET_ERROR_BUZZER_ENABLED",
+            "Bool",
+            False,
+        )
+        proxy.set_error_buzzer_enabled(False)
+
+    def test_generic_true_acknowledgement_is_accepted(self):
+        """The device acknowledges successful writes with a boolean True flag."""
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = (
+            "EMS_SET_PEAK_SHAVING_POWER",
+            "Bool",
+            True,
+        )
+        proxy.set_peak_shaving_power(4000)
+
+        e3dc.sendRequest.return_value = (
+            "WB_REQ_DATA",
+            "Container",
+            [("WB_AUTO_PHASE_SWITCH_ENABLED", "Bool", True)],
+        )
+        proxy.set_wallbox_auto_phase_switch(False, 1)
+
+    def test_positive_success_flag_is_accepted(self):
+        """Some writes acknowledge success with a 1 flag instead of the value."""
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = ("EMS_SET_EP_DELAY", "UChar8", 1)
+        proxy.set_ep_delay(5)
+
+    def test_container_response_mismatch_is_rejected(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = (
+            "WB_REQ_DATA",
+            "Container",
+            [("WB_AUTO_PHASE_SWITCH_ENABLED", "Bool", False)],
+        )
+        with pytest.raises(HomeAssistantError, match="rejected command"):
+            proxy.set_wallbox_auto_phase_switch(True, 1)
+
+    def test_container_response_missing_ack_tag_is_rejected(self):
+        proxy, e3dc = _make_proxy()
+        e3dc.sendRequest.return_value = (
+            "WB_REQ_DATA",
+            "Container",
+            [("WB_INDEX", "UChar8", 0)],
+        )
+        with pytest.raises(HomeAssistantError, match="missing acknowledgement"):
+            proxy.set_wallbox_auto_phase_switch(False, 1)
+
+        e3dc.sendRequest.return_value = ("BAT_REQ_DATA", "Container", [])
+        with pytest.raises(HomeAssistantError, match="missing acknowledgement"):
+            proxy.set_battery_training_mode(True)

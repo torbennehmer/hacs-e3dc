@@ -217,6 +217,7 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._capability_retry_ready_at: float = 0
         self._capability_retry_attempts: int = 0
         self._network_info: dict[str, Any] | None = None
+        self._supported_regulator_modes: Any = None
         self._next_slow_update: float = 0
         self._next_emergency_power_reserve_update: float = 0
         self._next_medium_update: float = 0
@@ -387,6 +388,11 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._network_info = None
         self._capability_retry_ready_at = time() + _CAPABILITY_RETRY_BASE_INTERVAL
 
+        def _regulator_modes() -> Any:
+            result = self.proxy.get_supported_regulator_modes()
+            self._supported_regulator_modes = result
+            return result
+
         def _network_info() -> Any:
             result = self.proxy.get_network_info(retries=0)
             self._network_info = result
@@ -435,8 +441,28 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     "connected_power",
                     partial(self.proxy.get_connected_power, retries=0),
                 ),
+                ("regulator", _regulator_modes),
+                (
+                    "battery_training",
+                    partial(self.proxy.get_battery_training_mode, retries=0),
+                ),
+                (
+                    "ep_wallbox",
+                    partial(self.proxy.get_ep_wallbox_allow, retries=0),
+                ),
+                (
+                    "error_buzzer",
+                    partial(self.proxy.get_error_buzzer_enabled, retries=0),
+                ),
             ]
         )
+        if not self._isFarmController:
+            probes.append(
+                (
+                    "pvi_device_silence",
+                    partial(self.proxy.get_pvi_device_silence, retries=0),
+                )
+            )
 
         # Discover PV inverters (already identified during connect).
         pvi_indices: list[int] = []
@@ -700,6 +726,15 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     ),
                     _diag_valid,
                 ),
+                (
+                    "wallbox_auto_phase",
+                    partial(
+                        self.proxy.get_wallbox_auto_phase_switch,
+                        wallbox_index,
+                        retries=0,
+                    ),
+                    _capability_value_valid,
+                ),
             )
             for name, func, validator in probe_specs:
                 result = await self._probe_wallbox_capability(
@@ -751,6 +786,16 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Return True if any of the given unique IDs is enabled."""
         enabled = self._enabled_entity_unique_ids()
         return any(unique_id in enabled for unique_id in unique_ids)
+
+    @property
+    def regulator_mode_options(self) -> list[str]:
+        """Return the regulator modes supported by the device."""
+        mask = self._supported_regulator_modes
+        if isinstance(mask, int) and not isinstance(mask, bool) and mask > 0:
+            options = [str(i) for i in range(8) if mask & (1 << i)]
+            if options:
+                return options
+        return ["0", "1", "2"]
 
     @property
     def pvi_indices(self) -> list[int]:
@@ -1129,6 +1174,7 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
             _LOGGER.debug("Polling EMS extended settings")
             await self._load_and_process_ems_extended()
+            await self._load_and_process_wallbox_settings()
 
             _LOGGER.debug("Polling system info extended data")
             await self._load_and_process_system_info_extended(
@@ -1406,6 +1452,67 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._log_loader_error(key, f"Failed to load {key}", ex)
                 continue
             self._mydata[key] = value
+
+        if self.has_capability("regulator"):
+            for key, getter in (
+                ("ems-regulator-mode", self.proxy.get_regulator_mode),
+                ("ems-regulator-strategy", self.proxy.get_regulator_strategy),
+            ):
+                try:
+                    value = await self.hass.async_add_executor_job(getter)
+                except HomeAssistantError as ex:
+                    self._log_loader_error(key, f"Failed to load {key}", ex)
+                    continue
+                if value is not None:
+                    self._mydata[key] = str(value)
+
+        boolean_readers: tuple[tuple[str, str, Any], ...] = (
+            (
+                "ep_wallbox",
+                "ems-ep-wallbox-allow",
+                self.proxy.get_ep_wallbox_allow,
+            ),
+            ("error_buzzer", "ems-error-buzzer", self.proxy.get_error_buzzer_enabled),
+            (
+                "battery_training",
+                "bat-training-mode",
+                self.proxy.get_battery_training_mode,
+            ),
+            (
+                "pvi_device_silence",
+                "pvi-device-silence",
+                self.proxy.get_pvi_device_silence,
+            ),
+        )
+        for capability, key, getter in boolean_readers:
+            if not self.has_capability(capability):
+                continue
+            try:
+                value = await self.hass.async_add_executor_job(getter)
+            except HomeAssistantError as ex:
+                self._log_loader_error(key, f"Failed to load {key}", ex)
+                continue
+            if value is not None:
+                self._mydata[key] = bool(value)
+
+    async def _load_and_process_wallbox_settings(self) -> None:
+        """Load slowly changing per-wallbox settings."""
+        for wallbox in self._wallboxes:
+            if not self.has_wallbox_capability(wallbox["index"], "wallbox_auto_phase"):
+                continue
+            try:
+                value = await self.hass.async_add_executor_job(
+                    self.proxy.get_wallbox_auto_phase_switch, wallbox["index"]
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error(
+                    f"wallbox_auto_phase_{wallbox['index']}",
+                    f"Failed to load wallbox {wallbox['index']} auto phase switch",
+                    ex,
+                )
+                continue
+            if value is not None:
+                self._mydata[f"{wallbox['key']}-auto-phase-switch"] = bool(value)
 
     async def _load_and_process_pvi_extended(
         self, include_power: bool = True, include_energy: bool = False
@@ -2320,6 +2427,148 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         timedelta(seconds=10),
                         cancel_on_shutdown=True,
                     )
+
+    async def _async_proxy_set(
+        self,
+        description: str,
+        func: Any,
+        *args: Any,
+        data_key: str | None = None,
+        data_value: Any = None,
+    ) -> None:
+        """Run a write command and surface failures to the entity layer."""
+        try:
+            result = await self.hass.async_add_executor_job(func, *args)
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to %s: %s", description, ex)
+            raise HomeAssistantError(f"Failed to {description}: {ex}") from ex
+        if result is False:
+            _LOGGER.error("Failed to %s: device rejected command", description)
+            raise HomeAssistantError(
+                f"Failed to {description}: device rejected command"
+            )
+        if data_key is not None:
+            self._mydata[data_key] = data_value
+
+    # ── Configuration controls ───────────────────────────────────────
+
+    async def async_set_peak_shaving_power(self, power: int) -> None:
+        """Set peak shaving power limit."""
+        await self._async_proxy_set(
+            "set peak shaving power",
+            self.proxy.set_peak_shaving_power,
+            power,
+            data_key="ems-peak-shaving-power",
+            data_value=power,
+        )
+
+    async def async_set_ep_delay(self, delay: int) -> None:
+        """Set emergency power delay in seconds."""
+        await self._async_proxy_set(
+            "set emergency power delay",
+            self.proxy.set_ep_delay,
+            delay,
+            data_key="ems-ep-delay",
+            data_value=delay,
+        )
+
+    async def async_set_regulator_mode(self, mode: int) -> None:
+        """Set the regulator mode."""
+        await self._async_proxy_set(
+            "set regulator mode",
+            self.proxy.set_regulator_mode,
+            mode,
+            data_key="ems-regulator-mode",
+            data_value=str(mode),
+        )
+
+    async def async_set_regulator_strategy(self, strategy: int) -> None:
+        """Set the regulator strategy."""
+        await self._async_proxy_set(
+            "set regulator strategy",
+            self.proxy.set_regulator_strategy,
+            strategy,
+            data_key="ems-regulator-strategy",
+            data_value=str(strategy),
+        )
+
+    async def async_set_generator_mode(self, mode: int) -> None:
+        """Set the generator mode (write-only, no read-back tag exists)."""
+        await self._async_proxy_set(
+            "set generator mode",
+            self.proxy.set_generator_mode,
+            mode,
+            data_key="ems-generator-mode",
+            data_value=str(mode),
+        )
+
+    async def async_set_error_buzzer(self, enabled: bool) -> None:
+        """Enable or disable the error buzzer."""
+        await self._async_proxy_set(
+            "set error buzzer",
+            self.proxy.set_error_buzzer_enabled,
+            enabled,
+            data_key="ems-error-buzzer",
+            data_value=enabled,
+        )
+
+    async def async_set_pvi_device_silence(self, silent: bool) -> None:
+        """Enable or disable PVI device silence."""
+        await self._async_proxy_set(
+            "set PVI device silence",
+            self.proxy.set_pvi_device_silence,
+            silent,
+            data_key="pvi-device-silence",
+            data_value=silent,
+        )
+
+    async def async_set_battery_training_mode(self, enabled: bool) -> None:
+        """Enable or disable battery training mode."""
+        await self._async_proxy_set(
+            "set battery training mode",
+            self.proxy.set_battery_training_mode,
+            enabled,
+            data_key="bat-training-mode",
+            data_value=enabled,
+        )
+
+    async def async_set_ep_wallbox_allow(self, allow: bool) -> None:
+        """Set whether wallbox is allowed during emergency power."""
+        await self._async_proxy_set(
+            "set EP wallbox allow",
+            self.proxy.set_ep_wallbox_allow,
+            allow,
+            data_key="ems-ep-wallbox-allow",
+            data_value=allow,
+        )
+
+    async def async_set_wallbox_auto_phase_switch(
+        self, enabled: bool, wallbox_index: int
+    ) -> None:
+        """Enable or disable automatic phase switching for a wallbox."""
+        data_key = None
+        for wallbox in self._wallboxes:
+            if wallbox["index"] == wallbox_index:
+                data_key = f"{wallbox['key']}-auto-phase-switch"
+                break
+        await self._async_proxy_set(
+            "set wallbox auto phase switch",
+            self.proxy.set_wallbox_auto_phase_switch,
+            enabled,
+            wallbox_index,
+            data_key=data_key,
+            data_value=enabled,
+        )
+
+    async def async_set_pvi_derate_to_power(self, power: int) -> None:
+        """Derate the PVI to a specific power limit (write-only)."""
+        await self._async_proxy_set(
+            "set PVI derate power",
+            self.proxy.set_pvi_derate_to_power,
+            power,
+            data_key="pvi-derate-to-power",
+            data_value=power,
+        )
 
     def is_farm_controller(self) -> bool:
         """Return whether the device is a farm controller."""
