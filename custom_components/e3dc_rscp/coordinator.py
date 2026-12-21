@@ -1,7 +1,9 @@
 """Coordinator for E3DC integration."""
 
 from datetime import timedelta, datetime
+from functools import partial
 import logging
+import math
 from time import time
 from typing import Any, Final, TypedDict, cast
 import pytz
@@ -45,11 +47,44 @@ from .const import (
     SetPowerMode,
 )
 
-from .e3dc_proxy import E3DCProxy
+from .e3dc_proxy import E3DCFeatureUnsupportedError, E3DCProxy
 from .battery_manager import E3DCBatteryManager, E3DCBattery, E3DCBatteryPack
 
 _LOGGER = logging.getLogger(__name__)
 _STAT_REFRESH_INTERVAL = 60
+_MEDIUM_REFRESH_INTERVAL = 60
+_SLOW_REFRESH_INTERVAL = 300
+_CAPABILITY_RETRY_BASE_INTERVAL = 60
+_MAX_CAPABILITY_RETRIES = 3
+_MAX_CAPABILITY_RETRY_INTERVAL = 900
+
+
+def _capability_value_valid(value: Any) -> bool:
+    """Return True if a capability probe returned a usable value.
+
+    Unsupported RSCP tags may return placeholder values such as subnormal
+    floats (e.g. ``2.8e-43``) instead of an error. Treat those as unsupported.
+    """
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, (int, float)):
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return False
+        if not math.isfinite(number):
+            return False
+        if number != 0.0 and abs(number) < 1e-6:
+            return False
+        return True
+    if isinstance(value, dict):
+        return any(_capability_value_valid(item) for item in value.values())
+    if isinstance(value, str):
+        return bool(value.strip())
+    return True
+
 
 # Maps the system status flags as delivered by get_system_status() onto our
 # coordinator data keys. All of them are booleans describing the current state of
@@ -117,6 +152,21 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._pvi_temperature_count: int = 0
         self._isFarmController: bool = config_entry.data.get("farmcontroller", False)
         self._hub_device_id: str | None = None
+        self._capabilities: dict[str, bool | None] = {}
+        self._pending_capability_probes: dict[str, Any] = {}
+        self._capability_retry_counts: dict[str, int] = {}
+        self._capability_retry_ready_at: float = 0
+        self._capability_retry_attempts: int = 0
+        self._network_info: dict[str, Any] | None = None
+        self._supported_regulator_modes: Any = None
+        self._next_slow_update: float = 0
+        self._next_medium_update: float = 0
+        self._warned_loaders: set[str] = set()
+        self._battery_indices: list[int] = []
+        self._dcdc_indices: list[int] = []
+        self._pvi_indices: list[int] = []
+        self._wallbox_capabilities: dict[int, dict[str, bool | None]] = {}
+        self._pending_wallbox_probes: dict[tuple[int, str], tuple[Any, Any]] = {}
 
         # Initialize battery manager
         self.battery_manager = E3DCBatteryManager(
@@ -197,6 +247,486 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
         await self._load_timezone_settings()
+        await self._async_detect_capabilities()
+        await self._load_static_system_info()
+
+    def _log_loader_error(self, key: str, message: str, ex: Exception) -> None:
+        """Log a polling failure once as warning, afterwards as debug."""
+        if key not in self._warned_loaders:
+            self._warned_loaders.add(key)
+            _LOGGER.warning("%s: %s", message, ex)
+        else:
+            _LOGGER.debug("%s: %s", message, ex)
+
+    async def _probe_capability(
+        self,
+        name: str,
+        func: Any,
+        validator: Any = _capability_value_valid,
+    ) -> bool | None:
+        """Run one single-attempt capability probe.
+
+        Returns False only when the device explicitly reports the tag as
+        unsupported. Transient/ambiguous errors return None and are retried a
+        bounded number of times later.
+        """
+        try:
+            result = await self.hass.async_add_executor_job(func)
+        except E3DCFeatureUnsupportedError as ex:
+            _LOGGER.debug("Capability '%s' not supported: %s", name, ex)
+            return False
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Capability probe '%s' failed transiently: %s", name, ex)
+            return None
+        except Exception as ex:  # noqa: BLE001 - never fail setup on a probe
+            _LOGGER.debug("Capability probe '%s' failed: %s", name, ex)
+            return None
+        return validator(result)
+
+    async def _async_detect_capabilities(self) -> None:
+        """Detect which optional RSCP features the device supports.
+
+        Runs once at connect time. Each probe is one request; unsupported tags
+        are cached as False, transient failures as None with bounded retries.
+        """
+        self._capabilities = {}
+        self._pending_capability_probes = {}
+        self._capability_retry_counts = {}
+        self._capability_retry_attempts = 0
+        self._network_info = None
+        self._capability_retry_ready_at = time() + _CAPABILITY_RETRY_BASE_INTERVAL
+
+        def _regulator_modes() -> Any:
+            result = self.proxy.get_supported_regulator_modes()
+            self._supported_regulator_modes = result
+            return result
+
+        def _network_info() -> Any:
+            result = self.proxy.get_network_info(retries=0)
+            self._network_info = result
+            return result
+
+        self._supported_regulator_modes = None
+        probes: list[tuple[str, Any]] = [
+            ("sys_fs_usage", partial(self.proxy.get_fs_usage, retries=0)),
+            ("sys_network", _network_info),
+            (
+                "sys_server",
+                partial(self.proxy.get_server_online_status, retries=0),
+            ),
+            ("sys_update", partial(self.proxy.get_update_status, retries=0)),
+        ]
+
+        probes.extend(
+            [
+                (
+                    "ems_remaining",
+                    partial(self.proxy.get_remaining_battery_power, retries=0),
+                ),
+                (
+                    "ems_limits",
+                    partial(self.proxy.get_used_charge_discharge_limits, retries=0),
+                ),
+                (
+                    "generator",
+                    partial(self.proxy.get_generator_state, retries=0),
+                ),
+                (
+                    "ep_reserve",
+                    partial(self.proxy.get_ep_reserve, retries=0),
+                ),
+                (
+                    "peak_shaving",
+                    partial(self.proxy.get_peak_shaving_power, retries=0),
+                ),
+                (
+                    "ep_delay",
+                    partial(self.proxy.get_ep_delay, retries=0),
+                ),
+                (
+                    "max_fuse_power",
+                    partial(self.proxy.get_max_fuse_power, retries=0),
+                ),
+                (
+                    "connected_power",
+                    partial(self.proxy.get_connected_power, retries=0),
+                ),
+                ("regulator", _regulator_modes),
+                (
+                    "battery_training",
+                    partial(self.proxy.get_battery_training_mode, retries=0),
+                ),
+                (
+                    "ep_wallbox",
+                    partial(self.proxy.get_ep_wallbox_allow, retries=0),
+                ),
+                (
+                    "error_buzzer",
+                    partial(self.proxy.get_error_buzzer_enabled, retries=0),
+                ),
+            ]
+        )
+        if not self._isFarmController:
+            probes.append(
+                (
+                    "pvi_device_silence",
+                    partial(self.proxy.get_pvi_device_silence, retries=0),
+                )
+            )
+
+        # Discover PV inverters (already identified during connect).
+        pvi_indices: list[int] = []
+        if not self._isFarmController:
+            config = getattr(self.proxy, "e3dc_config", None)
+            pvis = config.get("pvis") if isinstance(config, dict) else None
+            if isinstance(pvis, list):
+                pvi_indices = sorted(
+                    {
+                        int(entry["index"])
+                        for entry in pvis
+                        if isinstance(entry, dict) and "index" in entry
+                    }
+                )
+            if not pvi_indices:
+                pvi_indices = [0]
+        self._pvi_indices = pvi_indices
+        for idx in pvi_indices:
+            probes.append(
+                (
+                    f"pvi_extended:{idx}",
+                    partial(self.proxy.get_pvi_on_grid, idx, retries=0),
+                )
+            )
+
+        # Discover battery packs and build per-index probes.
+        battery_indices = [0]
+        try:
+            batteries = await self.hass.async_add_executor_job(self.proxy.get_batteries)
+            if isinstance(batteries, list):
+                discovered = sorted(
+                    {
+                        int(entry["index"])
+                        for entry in batteries
+                        if isinstance(entry, dict) and "index" in entry
+                    }
+                )
+                if discovered:
+                    battery_indices = discovered
+        except Exception as ex:  # noqa: BLE001 - discovery must not fail setup
+            _LOGGER.debug("Failed to discover battery indices, using index 0: %s", ex)
+        self._battery_indices = battery_indices
+        for idx in battery_indices:
+            probes.append(
+                (
+                    f"battery_cells:{idx}",
+                    partial(
+                        self.proxy.get_battery_cell_voltage_range,
+                        idx,
+                        retries=0,
+                    ),
+                )
+            )
+            probes.append(
+                (
+                    f"battery_bpm:{idx}",
+                    partial(self.proxy.get_battery_internals, idx, retries=0),
+                )
+            )
+
+        # Discover DCDC controller count (fall back to index 0).
+        dcdc_indices = [0]
+        try:
+            dcdc_count = await self.hass.async_add_executor_job(
+                partial(self.proxy.get_dcdc_count, retries=0)
+            )
+            if (
+                isinstance(dcdc_count, int)
+                and not isinstance(dcdc_count, bool)
+                and dcdc_count > 0
+            ):
+                dcdc_indices = list(range(dcdc_count))
+        except Exception as ex:  # noqa: BLE001 - fallback to single DCDC index
+            _LOGGER.debug("DCDC count unavailable, using index 0: %s", ex)
+        self._dcdc_indices = dcdc_indices
+        for idx in dcdc_indices:
+            probes.append(
+                (
+                    f"dcdc:{idx}",
+                    partial(self.proxy.get_dcdc_data, idx, retries=0),
+                )
+            )
+
+        for name, func in probes:
+            result = await self._probe_capability(name, func)
+            self._capabilities[name] = result
+            if result is None:
+                self._pending_capability_probes[name] = func
+
+        _LOGGER.debug("Detected capabilities: %s", self._capabilities)
+
+    async def _async_retry_unknown_capabilities(self) -> None:
+        """Retry transient probe failures a bounded number of times."""
+        if (
+            not self._pending_capability_probes and not self._pending_wallbox_probes
+        ) or time() < self._capability_retry_ready_at:
+            return
+
+        for name, func in list(self._pending_capability_probes.items()):
+            result = await self._probe_capability(name, func)
+            if result is None:
+                count = self._capability_retry_counts.get(name, 0) + 1
+                self._capability_retry_counts[name] = count
+                if count >= _MAX_CAPABILITY_RETRIES:
+                    self._pending_capability_probes.pop(name, None)
+                    _LOGGER.debug(
+                        "Capability '%s' still unavailable after %s retries; "
+                        "giving up until the integration is reloaded",
+                        name,
+                        count,
+                    )
+                else:
+                    _LOGGER.debug(
+                        "Capability '%s' still unavailable transiently, retrying later",
+                        name,
+                    )
+                continue
+            self._capabilities[name] = result
+            self._pending_capability_probes.pop(name, None)
+            if result is True:
+                _LOGGER.info(
+                    "Capability '%s' became available after startup; reload the "
+                    "integration to create its entities",
+                    name,
+                )
+
+        for (wallbox_index, name), (
+            func,
+            validator,
+        ) in list(self._pending_wallbox_probes.items()):
+            result = await self._probe_wallbox_capability(
+                wallbox_index, name, func, validator
+            )
+            if result is None:
+                retry_key = f"wallbox:{wallbox_index}:{name}"
+                count = self._capability_retry_counts.get(retry_key, 0) + 1
+                self._capability_retry_counts[retry_key] = count
+                if count >= _MAX_CAPABILITY_RETRIES:
+                    self._pending_wallbox_probes.pop((wallbox_index, name), None)
+                    _LOGGER.debug(
+                        "Wallbox %s capability '%s' still unavailable after %s "
+                        "retries; giving up until the integration is reloaded",
+                        wallbox_index,
+                        name,
+                        count,
+                    )
+                else:
+                    _LOGGER.debug(
+                        "Wallbox %s capability '%s' still unavailable "
+                        "transiently, retrying later",
+                        wallbox_index,
+                        name,
+                    )
+                continue
+            self._pending_wallbox_probes.pop((wallbox_index, name), None)
+            if result is True:
+                _LOGGER.info(
+                    "Wallbox %s capability '%s' became available after startup; "
+                    "reload the integration to create its entities",
+                    wallbox_index,
+                    name,
+                )
+
+        if self._pending_capability_probes or self._pending_wallbox_probes:
+            self._capability_retry_attempts += 1
+            delay = min(
+                _CAPABILITY_RETRY_BASE_INTERVAL
+                * (2 ** (self._capability_retry_attempts - 1)),
+                _MAX_CAPABILITY_RETRY_INTERVAL,
+            )
+            self._capability_retry_ready_at = time() + delay
+
+    async def _probe_wallbox_capability(
+        self,
+        wallbox_index: int,
+        name: str,
+        func: Any,
+        validator: Any,
+    ) -> bool | None:
+        """Run one single-attempt per-wallbox capability probe."""
+        try:
+            data = await self.hass.async_add_executor_job(func)
+        except E3DCFeatureUnsupportedError as ex:
+            _LOGGER.debug(
+                "Wallbox %s capability '%s' not supported: %s",
+                wallbox_index,
+                name,
+                ex,
+            )
+            result: bool | None = False
+        except HomeAssistantError as ex:
+            _LOGGER.debug(
+                "Wallbox %s capability '%s' failed transiently: %s",
+                wallbox_index,
+                name,
+                ex,
+            )
+            result = None
+        except Exception as ex:  # noqa: BLE001 - never fail setup on a probe
+            _LOGGER.debug(
+                "Wallbox %s capability probe '%s' failed: %s",
+                wallbox_index,
+                name,
+                ex,
+            )
+            result = None
+        else:
+            result = validator(data)
+        self._wallbox_capabilities.setdefault(wallbox_index, {})[name] = result
+        return result
+
+    async def async_detect_wallbox_capabilities(self) -> None:
+        """Detect optional capabilities separately for every wallbox."""
+        self._wallbox_capabilities = {}
+        self._pending_wallbox_probes = {}
+        if not self._wallboxes:
+            return
+
+        def _phases_valid(data: Any) -> bool:
+            if not isinstance(data, dict):
+                return False
+            return any(
+                isinstance(data.get(key), (int, float))
+                and not isinstance(data.get(key), bool)
+                and _capability_value_valid(data.get(key))
+                for key in (
+                    "power_l1",
+                    "power_l2",
+                    "power_l3",
+                    "energy_l1",
+                    "energy_l2",
+                    "energy_l3",
+                )
+            )
+
+        def _diag_valid(data: Any) -> bool:
+            if not isinstance(data, dict):
+                return False
+            return any(
+                _capability_value_valid(data.get(key))
+                for key in (
+                    "diag_errors",
+                    "diag_warnings",
+                    "diag_temp_1",
+                    "diag_temp_2",
+                )
+            )
+
+        for wallbox in self._wallboxes:
+            wallbox_index = wallbox["index"]
+            probe_specs = (
+                (
+                    "wallbox_phases",
+                    partial(
+                        self.proxy.get_wallbox_phase_data,
+                        wallbox_index,
+                        retries=0,
+                    ),
+                    _phases_valid,
+                ),
+                (
+                    "wallbox_diag",
+                    partial(
+                        self.proxy.get_wallbox_diagnostics,
+                        wallbox_index,
+                        retries=0,
+                    ),
+                    _diag_valid,
+                ),
+                (
+                    "wallbox_auto_phase",
+                    partial(
+                        self.proxy.get_wallbox_auto_phase_switch,
+                        wallbox_index,
+                        retries=0,
+                    ),
+                    _capability_value_valid,
+                ),
+            )
+            for name, func, validator in probe_specs:
+                result = await self._probe_wallbox_capability(
+                    wallbox_index, name, func, validator
+                )
+                if result is None:
+                    self._pending_wallbox_probes[(wallbox_index, name)] = (
+                        func,
+                        validator,
+                    )
+
+        # Wallboxes are only known after the first refresh; ensure the next
+        # medium poll reads their optional data right away.
+        self._next_medium_update = 0
+        _LOGGER.debug(
+            "Detected per-wallbox capabilities: %s", self._wallbox_capabilities
+        )
+
+    def has_wallbox_capability(self, wallbox_index: int, name: str) -> bool:
+        """Return True if the given wallbox supports an optional feature."""
+        return self._wallbox_capabilities.get(wallbox_index, {}).get(name) is True
+
+    def has_capability(self, name: str) -> bool:
+        """Return True if the device supports the given optional feature."""
+        return self._capabilities.get(name) is True
+
+    @property
+    def capabilities(self) -> dict[str, bool | None]:
+        """Return the detected capability flags."""
+        return self._capabilities
+
+    @property
+    def regulator_mode_options(self) -> list[str]:
+        """Return the regulator modes supported by the device."""
+        mask = self._supported_regulator_modes
+        if isinstance(mask, int) and not isinstance(mask, bool) and mask > 0:
+            options = [str(i) for i in range(8) if mask & (1 << i)]
+            if options:
+                return options
+        return ["0", "1", "2"]
+
+    @property
+    def pvi_indices(self) -> list[int]:
+        """Return discovered PV inverter indices."""
+        return list(self._pvi_indices)
+
+    @property
+    def battery_indices(self) -> list[int]:
+        """Return discovered battery pack indices."""
+        return list(self._battery_indices)
+
+    @property
+    def dcdc_indices(self) -> list[int]:
+        """Return discovered DCDC converter indices."""
+        return list(self._dcdc_indices)
+
+    async def _load_static_system_info(self) -> None:
+        """Load static network information once at connect time."""
+        if not self.has_capability("sys_network"):
+            return
+        network_data = self._network_info
+        if network_data is None:
+            try:
+                network_data = await self.hass.async_add_executor_job(
+                    self.proxy.get_network_info
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error(
+                    "sys_network", "Failed to load static network info", ex
+                )
+                return
+        self._mydata["sys-ip-address"] = network_data.get("ip_address")
+        self._mydata["sys-subnet-mask"] = network_data.get("subnet_mask")
+        self._mydata["sys-gateway"] = network_data.get("gateway")
+        self._mydata["sys-dns"] = network_data.get("dns")
+        self._mydata["sys-dhcp-status"] = network_data.get("dhcp_status")
 
     async def async_identify_farm(self, hass: HomeAssistant) -> None:
         """Identify if device is part of a farm and initiate farm controller configuration if so."""
@@ -490,7 +1020,9 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._update_guard_wallboxsettings is False:
             if self.wallboxes:
                 _LOGGER.debug("Polling wallbox")
-                await self._load_and_process_wallbox_data()
+                await self._load_and_process_wallbox_data(
+                    include_optional=time() >= self._next_medium_update
+                )
             else:
                 _LOGGER.debug("Skipping wallbox poll, no wallboxes configured")
         else:
@@ -499,6 +1031,47 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.create_battery_devices:
             _LOGGER.debug("Polling battery data")
             await self.battery_manager.async_load_and_process_battery_data()
+
+        await self._async_retry_unknown_capabilities()
+
+        slow_due = time() >= self._next_slow_update
+        medium_due = slow_due or time() >= self._next_medium_update
+
+        if medium_due:
+            _LOGGER.debug("Polling DCDC converter data")
+            await self._load_and_process_dcdc_data()
+
+            _LOGGER.debug("Polling battery extended data")
+            await self._load_and_process_battery_extended(
+                include_cells=True, include_bpm=True
+            )
+
+            _LOGGER.debug("Polling PVI extended data")
+            await self._load_and_process_pvi_extended(
+                include_power=True, include_energy=slow_due
+            )
+
+            _LOGGER.debug("Polling remaining battery power")
+            await self._load_and_process_remaining_battery_power()
+
+            _LOGGER.debug("Polling generator state")
+            await self._load_and_process_generator_state()
+
+        if slow_due:
+            _LOGGER.debug("Polling EMS limits data")
+            await self._load_and_process_ems_limits()
+
+            _LOGGER.debug("Polling EMS extended settings")
+            await self._load_and_process_ems_extended()
+            await self._load_and_process_wallbox_settings()
+
+            _LOGGER.debug("Polling system info extended data")
+            await self._load_and_process_system_info_extended(
+                include_server=True, include_slow=True
+            )
+            self._next_slow_update = time() + _SLOW_REFRESH_INTERVAL
+        if medium_due:
+            self._next_medium_update = time() + _MEDIUM_REFRESH_INTERVAL
 
         # Only poll power statstics once per minute. E3DC updates it only once per 15
         # minutes anyway, this should be a good compromise to get the metrics shortly
@@ -687,6 +1260,328 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for key, value in request_data.items():
             self._mydata[key] = value
 
+    async def _load_and_process_remaining_battery_power(self) -> None:
+        """Load remaining battery charge/discharge power."""
+        if not self.has_capability("ems_remaining"):
+            return
+        try:
+            data = await self.hass.async_add_executor_job(
+                self.proxy.get_remaining_battery_power
+            )
+        except HomeAssistantError as ex:
+            self._log_loader_error(
+                "ems_remaining", "Failed to load remaining battery power", ex
+            )
+            return
+        self._mydata["ems-remaining-charge-power"] = data.get("remaining-charge-power")
+        self._mydata["ems-remaining-discharge-power"] = data.get(
+            "remaining-discharge-power"
+        )
+
+    async def _load_and_process_ems_limits(self) -> None:
+        """Load used charge/discharge limits."""
+        if not self.has_capability("ems_limits"):
+            return
+        try:
+            data = await self.hass.async_add_executor_job(
+                self.proxy.get_used_charge_discharge_limits
+            )
+        except HomeAssistantError as ex:
+            self._log_loader_error("ems_limits", "Failed to load EMS limits", ex)
+            return
+        for key, value in data.items():
+            self._mydata[f"ems-{key}"] = value
+
+    async def _load_and_process_generator_state(self) -> None:
+        """Load generator state."""
+        if not self.has_capability("generator"):
+            return
+        try:
+            data = await self.hass.async_add_executor_job(
+                self.proxy.get_generator_state
+            )
+        except HomeAssistantError as ex:
+            self._log_loader_error("generator", "Failed to load generator state", ex)
+            return
+        self._mydata["ems-generator-state"] = bool(data.get("generator_state"))
+
+    async def _load_and_process_ems_extended(self) -> None:
+        """Load slowly changing read-only EMS settings."""
+        readers: tuple[tuple[str, str, Any], ...] = (
+            ("ep_reserve", "ems-ep-reserve", self.proxy.get_ep_reserve),
+            (
+                "peak_shaving",
+                "ems-peak-shaving-power",
+                self.proxy.get_peak_shaving_power,
+            ),
+            ("ep_delay", "ems-ep-delay", self.proxy.get_ep_delay),
+            ("max_fuse_power", "ems-max-fuse-power", self.proxy.get_max_fuse_power),
+            (
+                "connected_power",
+                "ems-connected-power",
+                self.proxy.get_connected_power,
+            ),
+        )
+        for capability, key, getter in readers:
+            if not self.has_capability(capability):
+                continue
+            try:
+                value = await self.hass.async_add_executor_job(getter)
+            except HomeAssistantError as ex:
+                self._log_loader_error(key, f"Failed to load {key}", ex)
+                continue
+            self._mydata[key] = value
+
+        if self.has_capability("regulator"):
+            for key, getter in (
+                ("ems-regulator-mode", self.proxy.get_regulator_mode),
+                ("ems-regulator-strategy", self.proxy.get_regulator_strategy),
+            ):
+                try:
+                    value = await self.hass.async_add_executor_job(getter)
+                except HomeAssistantError as ex:
+                    self._log_loader_error(key, f"Failed to load {key}", ex)
+                    continue
+                if value is not None:
+                    self._mydata[key] = str(value)
+
+        boolean_readers: tuple[tuple[str, str, Any], ...] = (
+            (
+                "ep_wallbox",
+                "ems-ep-wallbox-allow",
+                self.proxy.get_ep_wallbox_allow,
+            ),
+            ("error_buzzer", "ems-error-buzzer", self.proxy.get_error_buzzer_enabled),
+            (
+                "battery_training",
+                "bat-training-mode",
+                self.proxy.get_battery_training_mode,
+            ),
+            (
+                "pvi_device_silence",
+                "pvi-device-silence",
+                self.proxy.get_pvi_device_silence,
+            ),
+        )
+        for capability, key, getter in boolean_readers:
+            if not self.has_capability(capability):
+                continue
+            try:
+                value = await self.hass.async_add_executor_job(getter)
+            except HomeAssistantError as ex:
+                self._log_loader_error(key, f"Failed to load {key}", ex)
+                continue
+            if value is not None:
+                self._mydata[key] = bool(value)
+
+    async def _load_and_process_wallbox_settings(self) -> None:
+        """Load slowly changing per-wallbox settings."""
+        for wallbox in self._wallboxes:
+            if not self.has_wallbox_capability(wallbox["index"], "wallbox_auto_phase"):
+                continue
+            try:
+                value = await self.hass.async_add_executor_job(
+                    self.proxy.get_wallbox_auto_phase_switch, wallbox["index"]
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error(
+                    f"wallbox_auto_phase_{wallbox['index']}",
+                    f"Failed to load wallbox {wallbox['index']} auto phase switch",
+                    ex,
+                )
+                continue
+            if value is not None:
+                self._mydata[f"{wallbox['key']}-auto-phase-switch"] = bool(value)
+
+    async def _load_and_process_pvi_extended(
+        self, include_power: bool = True, include_energy: bool = False
+    ) -> None:
+        """Load PVI on-grid status, last error, apparent/reactive power."""
+        if self._isFarmController:
+            return
+        for idx in self._pvi_indices:
+            if not self.has_capability(f"pvi_extended:{idx}"):
+                continue
+            if include_power:
+                try:
+                    on_grid_data = await self.hass.async_add_executor_job(
+                        self.proxy.get_pvi_on_grid, idx
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"pvi_on_grid:{idx}",
+                        f"Failed to load PVI {idx} on-grid data",
+                        ex,
+                    )
+                    on_grid_data = None
+                if on_grid_data is not None:
+                    self._mydata[f"pvi-{idx}-on-grid"] = on_grid_data.get("on_grid")
+                    raw_error = on_grid_data.get("last_error")
+                    state, attrs = self._decode_pvi_error(raw_error)
+                    self._mydata[f"pvi-{idx}-last-error"] = state
+                    if attrs:
+                        self._mydata[f"pvi-{idx}-last-error-attributes"] = attrs
+
+                try:
+                    power_data = await self.hass.async_add_executor_job(
+                        self.proxy.get_pvi_apparent_reactive_power, idx
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"pvi_power:{idx}",
+                        f"Failed to load PVI {idx} apparent/reactive power",
+                        ex,
+                    )
+                else:
+                    for key, value in power_data.items():
+                        self._mydata[f"pvi-{idx}-{key}"] = value
+
+            if not include_energy:
+                continue
+            try:
+                energy_data = await self.hass.async_add_executor_job(
+                    self.proxy.get_pvi_ac_energy_all, idx
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error(
+                    f"pvi_energy:{idx}",
+                    f"Failed to load PVI {idx} AC energy",
+                    ex,
+                )
+                continue
+            for key, value in energy_data.items():
+                self._mydata[f"pvi-{idx}-ac-{key}"] = value
+
+    @staticmethod
+    def _decode_pvi_error(raw: Any) -> tuple[Any, dict[str, Any] | None]:
+        """Decode ``PVI_LAST_ERROR`` (format ``"3  [00000000]"``).
+
+        The number before the brackets is an internal error counter, the hex
+        value in brackets is the error bit field (``00000000`` = no error).
+        Returns the sensor state (``ok`` when clean) and optional attributes.
+        """
+        if not isinstance(raw, str):
+            return raw, None
+        match = re.match(r"^\s*(\d+)\s*\[\s*(?:0x)?([0-9A-Fa-f]+)\s*\]", raw)
+        if not match:
+            return raw, {"raw": raw}
+        counter = int(match.group(1))
+        status = int(match.group(2), 16)
+        attrs = {
+            "raw": raw,
+            "error_counter": counter,
+            "error_status": f"0x{status:08x}",
+            "error_active": status != 0,
+        }
+        return ("ok" if status == 0 else raw), attrs
+
+    async def _load_and_process_dcdc_data(self) -> None:
+        """Load and process DC-DC converter status data for all indices."""
+        for idx in self._dcdc_indices:
+            if not self.has_capability(f"dcdc:{idx}"):
+                continue
+            try:
+                request_data: dict[str, Any] = await self.hass.async_add_executor_job(
+                    self.proxy.get_dcdc_data, idx
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error(
+                    f"dcdc:{idx}", f"Failed to load DCDC {idx} data", ex
+                )
+                continue
+            prefix = f"dcdc-{idx}"
+            for key in (
+                "state",
+                "substate",
+                "u_bat",
+                "u_dcl",
+                "i_bat",
+                "i_dcl",
+                "p_bat",
+                "p_dcl",
+            ):
+                self._mydata[f"{prefix}-{key.replace('_', '-')}"] = request_data.get(
+                    key
+                )
+
+    async def _load_and_process_battery_extended(
+        self, include_cells: bool = True, include_bpm: bool = False
+    ) -> None:
+        """Load battery cell voltages and BPM status for all pack indices."""
+        for idx in self._battery_indices:
+            if include_cells and self.has_capability(f"battery_cells:{idx}"):
+                try:
+                    cell_data = await self.hass.async_add_executor_job(
+                        self.proxy.get_battery_cell_voltage_range, idx
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"battery_cells:{idx}",
+                        f"Failed to load battery {idx} cell voltages",
+                        ex,
+                    )
+                else:
+                    self._mydata[f"bat-{idx}-max-cell-voltage"] = cell_data.get(
+                        "max_cell_voltage"
+                    )
+                    self._mydata[f"bat-{idx}-min-cell-voltage"] = cell_data.get(
+                        "min_cell_voltage"
+                    )
+            if include_bpm and self.has_capability(f"battery_bpm:{idx}"):
+                try:
+                    internals = await self.hass.async_add_executor_job(
+                        self.proxy.get_battery_internals, idx
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"battery_bpm:{idx}",
+                        f"Failed to load battery {idx} BPM status",
+                        ex,
+                    )
+                else:
+                    self._mydata[f"bat-{idx}-bpm-status"] = internals.get("bpm_status")
+
+    async def _load_and_process_system_info_extended(
+        self, include_server: bool = True, include_slow: bool = False
+    ) -> None:
+        """Load server status, and filesystem/update info on slow refresh."""
+        if include_server and self.has_capability("sys_server"):
+            try:
+                server_data = await self.hass.async_add_executor_job(
+                    self.proxy.get_server_online_status
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error("sys_server", "Failed to load server status", ex)
+            else:
+                self._mydata["sys-server-online"] = server_data.get("server_online")
+                self._mydata["sys-system-rebooting"] = server_data.get(
+                    "system_rebooting"
+                )
+
+        if not include_slow:
+            return
+        if self.has_capability("sys_fs_usage"):
+            try:
+                fs_data = await self.hass.async_add_executor_job(
+                    self.proxy.get_fs_usage
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error(
+                    "sys_fs_usage", "Failed to load filesystem usage", ex
+                )
+            else:
+                self._mydata["sys-fs-size"] = fs_data.get("fs_size")
+                self._mydata["sys-fs-use-percent"] = fs_data.get("fs_use_percent")
+        if self.has_capability("sys_update"):
+            try:
+                update_status = await self.hass.async_add_executor_job(
+                    self.proxy.get_update_status
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error("sys_update", "Failed to load update status", ex)
+            else:
+                self._mydata["sys-update-status"] = update_status
+
     async def _load_and_process_emergency_power_status(self) -> None:
         """Load and process detailed EMS emergency power status."""
         try:
@@ -777,7 +1672,9 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "wallbox-enforce-power-assignment"
         ]
 
-    async def _load_and_process_wallbox_data(self) -> None:
+    async def _load_and_process_wallbox_data(
+        self, include_optional: bool = False
+    ) -> None:
         """Load and process wallbox data to existing data."""
         await self._load_and_process_wallbox_ems_settings()
 
@@ -814,6 +1711,51 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 wallbox_key = wallbox["key"]
                 self._mydata[f"{wallbox_key}-{formatted_key}"] = value
 
+            wallbox_key = wallbox["key"]
+            if include_optional and self.has_wallbox_capability(
+                wallbox["index"], "wallbox_diag"
+            ):
+                try:
+                    diag_data: dict[str, Any] = await self.hass.async_add_executor_job(
+                        self.proxy.get_wallbox_diagnostics, wallbox["index"]
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"wallbox_diag_{wallbox['index']}",
+                        f"Failed to load wallbox {wallbox['index']} diagnostics",
+                        ex,
+                    )
+                else:
+                    self._mydata[f"{wallbox_key}-diag-errors"] = diag_data.get(
+                        "diag_errors"
+                    )
+                    self._mydata[f"{wallbox_key}-diag-warnings"] = diag_data.get(
+                        "diag_warnings"
+                    )
+                    self._mydata[f"{wallbox_key}-diag-temp-1"] = diag_data.get(
+                        "diag_temp_1"
+                    )
+                    self._mydata[f"{wallbox_key}-diag-temp-2"] = diag_data.get(
+                        "diag_temp_2"
+                    )
+
+            if include_optional and self.has_wallbox_capability(
+                wallbox["index"], "wallbox_phases"
+            ):
+                try:
+                    phase_data: dict[str, Any] = await self.hass.async_add_executor_job(
+                        self.proxy.get_wallbox_phase_data, wallbox["index"]
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"wallbox_phases_{wallbox['index']}",
+                        f"Failed to load wallbox {wallbox['index']} phase data",
+                        ex,
+                    )
+                else:
+                    for key, value in phase_data.items():
+                        self._mydata[f"{wallbox_key}-{key.replace('_', '-')}"] = value
+
     async def _load_timezone_settings(self) -> None:
         """Load the current timezone offset from the E3DC, using its local timezone data.
 
@@ -844,21 +1786,19 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._timezone_offset = tz_offset
 
     def _get_db_data_day_timestamp(self) -> int:
-        """Get the local start-of-day timestamp for DB Query, needs some tweaking."""
+        """Get the start-of-day timestamp for the daily DB query."""
         today: datetime = start_of_local_day()
         today_ts: int = int(as_timestamp(today))
         _LOGGER.debug(
-            "Midnight is %s, DB query timestamp is %s, applied offset: %s",
+            "Local midnight is %s, DB query timestamp is %s (device timezone offset: %s)",
             today,
             today_ts,
             self._timezone_offset,
         )
-        # tz_hass: pytz.timezone = pytz.timezone("Europe/Berlin")
-        # today: datetime = datetime.now(tz_hass).replace(hour=0, minute=0, second=0, microsecond=0)
-        # today_ts: int = today.timestamp()
-        # Move to local time, the Timestamp needed by the E3DC DB queries are
-        # not in UTC as they should be.
-        today_ts += self._timezone_offset
+        # start_of_local_day() already represents local midnight as a proper
+        # UTC epoch. Adding the timezone offset again produced a timestamp in
+        # the future shortly after midnight for timezones east of UTC, causing
+        # the E3DC to reject the daily query with a communication error.
         return today_ts
 
     def device_info(self) -> DeviceInfo:
@@ -1221,6 +2161,225 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         timedelta(seconds=10),
                         cancel_on_shutdown=True,
                     )
+
+    async def _async_proxy_set(
+        self,
+        description: str,
+        func: Any,
+        *args: Any,
+        data_key: str | None = None,
+        data_value: Any = None,
+    ) -> None:
+        """Run a write command and surface failures to the entity layer."""
+        try:
+            result = await self.hass.async_add_executor_job(func, *args)
+        except HomeAssistantError as ex:
+            _LOGGER.error("Failed to %s: %s", description, ex)
+            raise HomeAssistantError(f"Failed to {description}: {ex}") from ex
+        if result is False:
+            _LOGGER.error("Failed to %s: device rejected command", description)
+            raise HomeAssistantError(
+                f"Failed to {description}: device rejected command"
+            )
+        if data_key is not None:
+            self._mydata[data_key] = data_value
+
+    # ── Configuration controls ───────────────────────────────────────
+
+    async def async_set_ep_reserve(self, reserve_wh: int) -> None:
+        """Set emergency power reserve in watt-hours."""
+        await self._async_proxy_set(
+            "set emergency power reserve",
+            self.proxy.set_ep_reserve,
+            reserve_wh,
+            data_key="ems-ep-reserve",
+            data_value=reserve_wh,
+        )
+
+    async def async_set_peak_shaving_power(self, power: int) -> None:
+        """Set peak shaving power limit."""
+        await self._async_proxy_set(
+            "set peak shaving power",
+            self.proxy.set_peak_shaving_power,
+            power,
+            data_key="ems-peak-shaving-power",
+            data_value=power,
+        )
+
+    async def async_set_ep_delay(self, delay: int) -> None:
+        """Set emergency power delay in seconds."""
+        await self._async_proxy_set(
+            "set emergency power delay",
+            self.proxy.set_ep_delay,
+            delay,
+            data_key="ems-ep-delay",
+            data_value=delay,
+        )
+
+    async def async_set_regulator_mode(self, mode: int) -> None:
+        """Set the regulator mode."""
+        await self._async_proxy_set(
+            "set regulator mode",
+            self.proxy.set_regulator_mode,
+            mode,
+            data_key="ems-regulator-mode",
+            data_value=str(mode),
+        )
+
+    async def async_set_regulator_strategy(self, strategy: int) -> None:
+        """Set the regulator strategy."""
+        await self._async_proxy_set(
+            "set regulator strategy",
+            self.proxy.set_regulator_strategy,
+            strategy,
+            data_key="ems-regulator-strategy",
+            data_value=str(strategy),
+        )
+
+    async def async_set_generator_mode(self, mode: int) -> None:
+        """Set the generator mode (write-only, no read-back tag exists)."""
+        await self._async_proxy_set(
+            "set generator mode",
+            self.proxy.set_generator_mode,
+            mode,
+            data_key="ems-generator-mode",
+            data_value=str(mode),
+        )
+
+    async def async_set_error_buzzer(self, enabled: bool) -> None:
+        """Enable or disable the error buzzer."""
+        await self._async_proxy_set(
+            "set error buzzer",
+            self.proxy.set_error_buzzer_enabled,
+            enabled,
+            data_key="ems-error-buzzer",
+            data_value=enabled,
+        )
+
+    async def async_set_pvi_device_silence(self, silent: bool) -> None:
+        """Enable or disable PVI device silence."""
+        await self._async_proxy_set(
+            "set PVI device silence",
+            self.proxy.set_pvi_device_silence,
+            silent,
+            data_key="pvi-device-silence",
+            data_value=silent,
+        )
+
+    async def async_set_battery_training_mode(self, enabled: bool) -> None:
+        """Enable or disable battery training mode."""
+        await self._async_proxy_set(
+            "set battery training mode",
+            self.proxy.set_battery_training_mode,
+            enabled,
+            data_key="bat-training-mode",
+            data_value=enabled,
+        )
+
+    async def async_set_ep_wallbox_allow(self, allow: bool) -> None:
+        """Set whether wallbox is allowed during emergency power."""
+        await self._async_proxy_set(
+            "set EP wallbox allow",
+            self.proxy.set_ep_wallbox_allow,
+            allow,
+            data_key="ems-ep-wallbox-allow",
+            data_value=allow,
+        )
+
+    async def async_set_wallbox_auto_phase_switch(
+        self, enabled: bool, wallbox_index: int
+    ) -> None:
+        """Enable or disable automatic phase switching for a wallbox."""
+        data_key = None
+        for wallbox in self._wallboxes:
+            if wallbox["index"] == wallbox_index:
+                data_key = f"{wallbox['key']}-auto-phase-switch"
+                break
+        await self._async_proxy_set(
+            "set wallbox auto phase switch",
+            self.proxy.set_wallbox_auto_phase_switch,
+            enabled,
+            wallbox_index,
+            data_key=data_key,
+            data_value=enabled,
+        )
+
+    async def async_set_pvi_derate_to_power(self, power: int) -> None:
+        """Derate the PVI to a specific power limit (write-only)."""
+        await self._async_proxy_set(
+            "set PVI derate power",
+            self.proxy.set_pvi_derate_to_power,
+            power,
+            data_key="pvi-derate-to-power",
+            data_value=power,
+        )
+
+    # ── Low-risk actions ─────────────────────────────────────────────
+
+    async def async_start_emergency_power_test(self) -> None:
+        """Start an emergency power test."""
+        await self._async_proxy_set(
+            "start emergency power test",
+            self.proxy.start_emergency_power_test,
+        )
+
+    async def async_confirm_errors(self) -> None:
+        """Confirm/acknowledge all current errors."""
+        await self._async_proxy_set("confirm errors", self.proxy.confirm_errors)
+
+    async def async_restart_application(self) -> None:
+        """Restart the E3DC application without rebooting the OS."""
+        await self._async_proxy_set(
+            "restart application", self.proxy.restart_application
+        )
+
+    async def async_abort_wallbox_charging(self, wallbox_index: int) -> None:
+        """Abort an ongoing wallbox charging session."""
+        await self._async_proxy_set(
+            "abort wallbox charging",
+            self.proxy.abort_wallbox_charging,
+            wallbox_index,
+        )
+
+    # ── Risky system actions ─────────────────────────────────────────
+
+    async def async_system_reboot(self) -> None:
+        """Request an E3DC system reboot."""
+        await self._async_proxy_set("reboot system", self.proxy.system_reboot)
+
+    async def async_pvi_self_test(self) -> None:
+        """Start an inverter self-test."""
+        await self._async_proxy_set("start PVI self-test", self.proxy.pvi_self_test)
+
+    async def async_discharge_until_empty(self) -> None:
+        """Force battery discharge until the end-of-discharge limit."""
+        await self._async_proxy_set(
+            "discharge battery until empty", self.proxy.discharge_until_empty
+        )
+
+    async def async_set_dcdc_idle(self, dcdc_index: int = 0) -> None:
+        """Put the DC-DC converter into idle state."""
+        await self._async_proxy_set(
+            "set DCDC to idle", self.proxy.set_dcdc_idle, dcdc_index
+        )
+
+    async def async_set_dcdc_power(self, power: int, dcdc_index: int = 0) -> None:
+        """Set the DC-DC converter target power."""
+        await self._async_proxy_set(
+            "set DCDC target power",
+            self.proxy.set_dcdc_power,
+            power,
+            dcdc_index,
+        )
+
+    async def async_wallbox_charge_full(self, wallbox_index: int) -> None:
+        """Force wallbox charging in boost/charge-full mode."""
+        await self._async_proxy_set(
+            "activate wallbox charge-full mode",
+            self.proxy.set_wallbox_charge_full,
+            wallbox_index,
+            True,
+        )
 
     def is_farm_controller(self) -> bool:
         """Return whether the device is a farm controller."""

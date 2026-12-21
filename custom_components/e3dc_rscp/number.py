@@ -13,6 +13,7 @@ from homeassistant.components.number import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.const import EntityCategory, UnitOfRatio
+from homeassistant.exceptions import HomeAssistantError
 
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -24,14 +25,95 @@ from .coordinator import E3DCCoordinator
 _LOGGER = logging.getLogger(__name__)
 
 
+# Maps optional capabilities to the number keys they gate.
+_NUMBER_CAPABILITY_KEYS: dict[str, str] = {
+    "ems-ep-reserve": "ep_reserve",
+    "ems-peak-shaving-power": "peak_shaving",
+    "ems-ep-delay": "ep_delay",
+    "pvi-derate-to-power": "pvi_extended",
+}
+
+
 @dataclass(slots=True, frozen=True)
 class E3DCNumberEntityDescription(NumberEntityDescription):
     """Derived helper for advanced configs."""
 
     enabling_depends_on_wallbox: bool = False
     async_set_native_value_action: (
-        Callable[[E3DCCoordinator, float, int], Coroutine[Any, Any, bool]] | None
+        Callable[[E3DCCoordinator, float, int], Coroutine[Any, Any, Any]] | None
     ) = None
+
+
+NUMBER_DESCRIPTIONS: tuple[E3DCNumberEntityDescription, ...] = (
+    E3DCNumberEntityDescription(
+        key="battery-wallbox-discharge-limit",
+        translation_key="battery-wallbox-discharge-limit",
+        icon="mdi:battery-lock-open",
+        native_min_value=0,
+        native_max_value=100,
+        native_step=1,
+        device_class=NumberDeviceClass.BATTERY,
+        entity_category=EntityCategory.CONFIG,
+        native_unit_of_measurement=UnitOfRatio.PERCENTAGE,
+        enabling_depends_on_wallbox=True,
+        async_set_native_value_action=lambda coordinator, value: (
+            coordinator.async_set_battery_wallbox_discharge_limit(int(value))
+        ),
+    ),
+    E3DCNumberEntityDescription(
+        key="ems-ep-reserve",
+        translation_key="ems-ep-reserve",
+        icon="mdi:battery-lock",
+        native_min_value=0,
+        native_max_value=20000,
+        native_step=1,
+        entity_category=EntityCategory.CONFIG,
+        native_unit_of_measurement="Wh",
+        async_set_native_value_action=lambda coordinator, value: (
+            coordinator.async_set_ep_reserve(int(value))
+        ),
+    ),
+    E3DCNumberEntityDescription(
+        key="ems-peak-shaving-power",
+        translation_key="ems-peak-shaving-power",
+        icon="mdi:chart-bell-curve",
+        native_min_value=0,
+        native_max_value=30000,
+        native_step=100,
+        entity_category=EntityCategory.CONFIG,
+        native_unit_of_measurement="W",
+        async_set_native_value_action=lambda coordinator, value: (
+            coordinator.async_set_peak_shaving_power(int(value))
+        ),
+    ),
+    E3DCNumberEntityDescription(
+        key="ems-ep-delay",
+        translation_key="ems-ep-delay",
+        icon="mdi:timer-outline",
+        native_min_value=0,
+        native_max_value=255,
+        native_step=1,
+        entity_category=EntityCategory.CONFIG,
+        native_unit_of_measurement="s",
+        async_set_native_value_action=lambda coordinator, value: (
+            coordinator.async_set_ep_delay(int(value))
+        ),
+    ),
+    E3DCNumberEntityDescription(
+        key="pvi-derate-to-power",
+        translation_key="pvi-derate-to-power",
+        icon="mdi:solar-power",
+        native_min_value=0,
+        native_max_value=20000,
+        native_step=100,
+        entity_category=EntityCategory.CONFIG,
+        native_unit_of_measurement="W",
+        entity_registry_enabled_default=False,
+        async_set_native_value_action=lambda coordinator, value: (
+            coordinator.async_set_pvi_derate_to_power(int(value))
+        ),
+    ),
+)
 
 
 async def async_setup_entry(
@@ -43,27 +125,10 @@ async def async_setup_entry(
     entities: list[E3DCNumber] = []
     wallboxes_present = len(coordinator.wallboxes) > 0
 
-    # All number entity descriptions (merge all here)
-    NUMBER_DESCRIPTIONS: tuple[E3DCNumberEntityDescription, ...] = (
-        E3DCNumberEntityDescription(
-            key="battery-wallbox-discharge-limit",
-            translation_key="battery-wallbox-discharge-limit",
-            icon="mdi:battery-lock-open",
-            native_min_value=0,
-            native_max_value=100,
-            native_step=1,
-            device_class=NumberDeviceClass.BATTERY,
-            entity_category=EntityCategory.CONFIG,
-            native_unit_of_measurement=UnitOfRatio.PERCENTAGE,
-            enabling_depends_on_wallbox=True,
-            async_set_native_value_action=lambda coordinator, value: (
-                coordinator.async_set_battery_wallbox_discharge_limit(int(value))
-            ),
-        ),
-        # Wallbox-specific numbers are still added per wallbox below
-    )
-
     for description in NUMBER_DESCRIPTIONS:
+        capability = _NUMBER_CAPABILITY_KEYS.get(description.key)
+        if capability is not None and not coordinator.has_capability(capability):
+            continue
         if getattr(description, "enabling_depends_on_wallbox", False):
             desc = replace(
                 description, entity_registry_enabled_default=wallboxes_present
@@ -139,13 +204,17 @@ class E3DCNumber(CoordinatorEntity, NumberEntity):
         self.async_write_ha_state()
 
     async def async_set_native_value(self, value: float) -> None:
-        """Set the number value asynchronously."""
-        if self.entity_description.async_set_native_value_action is not None:
-            self._attr_value = value
-            self.async_write_ha_state()
-            await self.entity_description.async_set_native_value_action(
-                self.coordinator, value
+        """Set the number value and only show it after the write succeeded."""
+        action = self.entity_description.async_set_native_value_action
+        if action is None:
+            return
+        result = await action(self.coordinator, value)
+        if result is False:
+            raise HomeAssistantError(
+                f"Failed to set {self.entity_description.key} to {value}"
             )
+        self._attr_value = value
+        self.async_write_ha_state()
 
     @property
     def device_info(self) -> DeviceInfo:

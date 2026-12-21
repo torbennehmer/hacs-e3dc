@@ -37,6 +37,19 @@ code.
     - [Password limitations](#password-limitations)
     - [Network restriction](#network-restriction)
   - [Unsupported features configuration schemes](#unsupported-features-configuration-schemes)
+- [Available Entities (Monitoring)](#available-entities-monitoring)
+  - [DC/DC Converter](#dcdc-converter)
+  - [PV Inverter Extended](#pv-inverter-extended)
+  - [Battery Extended](#battery-extended)
+  - [System Info Extended](#system-info-extended)
+  - [EMS Extended](#ems-extended)
+  - [Wallbox Diagnostics and Per-Phase Metering](#wallbox-diagnostics-and-per-phase-metering)
+- [Configuration Controls](#configuration-controls)
+  - [Numbers](#numbers)
+  - [Switches](#switches)
+  - [Selects](#selects)
+  - [Buttons](#buttons)
+- [Risky System Actions](#risky-system-actions)
 - [Actions](#actions)
   - [Set power limits](#set-power-limits)
   - [Clear current power limits](#clear-current-power-limits)
@@ -186,6 +199,186 @@ tcp:
 Currently, the following features of pye3dc are not supported:
 
 - Web Connections
+
+## Available Entities (Monitoring)
+
+Optional monitoring entities are probed once at startup using RSCP capability
+probes and only created when the connected E3DC model supports the feature.
+New diagnostic/monitoring entities are disabled by default to keep recorder
+load down.
+
+### System Info Extended
+
+Network configuration is read once during startup and not polled again.
+Server/reboot, filesystem usage and update status are polled every 5 minutes.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Filesystem usage | % | no | Storage space used |
+| Filesystem size | — | no | Total filesystem size |
+| IP address | — | no | Device IP address |
+| Update status | — | no | Firmware update status |
+| Server online | — | no | E3DC portal connection status (binary sensor) |
+| System rebooting | — | no | Whether a reboot is in progress (binary sensor) |
+
+### DC/DC Converter
+
+All DC/DC converter sensors are diagnostic entities and are disabled by default.
+Indices are discovered from the device and polled every 60 seconds.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| DC/DC converter state | — | no | Current state (e.g. `IDLE`) |
+| DC/DC converter substate | — | no | Detailed substate |
+| DC/DC converter battery voltage | V | no | Battery-side voltage |
+| DC/DC converter DC link voltage | V | no | DC link (intermediate circuit) voltage |
+| DC/DC converter battery current | A | no | Battery-side current |
+| DC/DC converter DC link current | A | no | DC link current |
+| DC/DC converter battery power | W | no | Battery-side power |
+| DC/DC converter DC link power | W | no | DC link power |
+
+### Battery Extended
+
+Cell voltages and BPM status are polled every 60 seconds for every discovered
+battery pack. All sensors are diagnostic entities and disabled by default.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Max cell voltage | V | no | Highest individual cell voltage |
+| Min cell voltage | V | no | Lowest individual cell voltage |
+| Battery BPM status | — | no | Battery power management status code |
+
+### PV Inverter Extended
+
+Extended inverter values are probed per discovered inverter and polled every
+60 seconds; energy counters every 5 minutes. All entities are disabled by
+default.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Inverter grid connected | — | no | Whether the inverter is on-grid (binary sensor) |
+| Inverter last error | — | no | Decoded error status (`ok` when error bit field is zero); attributes contain `raw`, `error_counter`, `error_status` and `error_active` |
+| Inverter apparent power L1–L3 | VA | no | Per-phase apparent power |
+| Inverter reactive power L1–L3 | var | no | Per-phase reactive power |
+| Inverter AC energy L1–L3 | kWh | no | Total AC energy per phase |
+
+### EMS Extended
+
+EMS monitoring values are gated per capability. Remaining power and generator
+state poll every 60 seconds; used limits and extended settings every 5 minutes.
+All new EMS entities are diagnostic and disabled by default.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Remaining charge power | W | no | Available battery charge headroom |
+| Remaining discharge power | W | no | Available battery discharge headroom |
+| Used charge limit | W | no | Currently active charge power limit |
+| Used discharge limit | W | no | Currently active discharge power limit |
+| Generator active | — | no | Generator state (binary sensor) |
+| Emergency power reserve | Wh | no | Emergency power reserve (read-only) |
+| Peak shaving power limit | W | no | Peak shaving limit (read-only) |
+| Maximum fuse power | W | no | Maximum fuse power setting (read-only) |
+| Connected power | W | no | Connected power setting (read-only) |
+| Emergency power delay | s | no | Delay before emergency power activates (read-only) |
+
+### Wallbox Diagnostics and Per-Phase Metering
+
+Per-wallbox diagnostic sensors are only created when the wallbox answers the
+diagnostics tags and per-phase sensors only when phase metering is supported.
+Optional wallbox values poll every 60 seconds. All new wallbox entities are
+disabled by default.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Diagnostic errors | — | no | Wallbox error flags |
+| Diagnostic warnings | — | no | Wallbox warning flags |
+| Temperature 1 | °C | no | First temperature sensor |
+| Temperature 2 | °C | no | Second temperature sensor |
+| Power L1 / L2 / L3 | W | no | Per-phase charging power |
+| Energy L1 / L2 / L3 | kWh | no | Per-phase energy counter |
+| Active phases | — | no | Active-phase bitmask (`7` = all three phases) |
+
+## Configuration Controls
+
+This release adds configuration entities that write settings to the E3DC.
+All writes use the RSCP data type defined by the protocol and every entity waits
+for the command result: failed writes raise a `HomeAssistantError` surfaced in
+the UI and never optimistically show the new value before the device accepted
+it. Values that are not readable from the device stay unknown until they are
+written and are documented below.
+
+### Numbers
+
+| Entity | Range | Unit | Enabled by default | Description |
+|--------|-------|------|--------------------|-------------|
+| Emergency power reserve | 0–20000 | Wh | yes | Battery charge reserved for backup power |
+| Peak shaving power limit | 0–30000 | W | yes | Maximum grid draw limit |
+| Emergency power delay | 0–255 | s | yes | Backup power activation delay (`UChar8`) |
+| Inverter power limit | 0–20000 | W | no | PV inverter power cap (write-only, no read-back tag) |
+
+Maximum fuse power and connected power are **not** writable entities; they
+are provided as read-only monitoring sensors (disabled by default) because
+they are installer settings.
+
+### Switches
+
+| Switch | Enabled by default | Description |
+|--------|--------------------|-------------|
+| Wallbox during emergency power | wallbox present | Allow wallbox charging during backup power |
+| Error buzzer | no | Audible error alarm on/off |
+| Inverter silent mode | no | Suppress inverter relay clicking |
+| Battery training mode | no | Battery calibration/training mode |
+| Auto phase switch | no | Automatic 1/3-phase wallbox switching (per wallbox) |
+
+Switch states are read back on the slow polling interval (5 minutes) and
+updated immediately after a successful write.
+
+### Selects
+
+Select options are translated into readable labels. Regulator mode options
+are derived from the device's supported-modes bitmask when available.
+
+| Select | Options | Description |
+|--------|---------|-------------|
+| Regulator mode | device-specific (0, 1, 2) | EMS regulator operating mode |
+| Regulator strategy | 0, 1, 2 | EMS regulation strategy |
+| Generator mode | 1 = stop/normal operation, 2 = manual start | Generator control (write-only, no read-back tag) |
+
+### Buttons
+
+Low-risk one-shot commands. All other system actions follow in a separate PR.
+
+| Button | Enabled by default | Description |
+|--------|--------------------|-------------|
+| Start emergency power test | yes | Triggers a controlled off-grid test of the backup power system |
+| Confirm errors | yes | Acknowledges currently pending system errors |
+| Restart application | no | Reloads the E3DC application without OS reboot |
+| Abort charging | yes | Stops an active wallbox charging session (per wallbox) |
+
+## Risky System Actions
+
+These buttons trigger invasive or disruptive system actions. **All of them are
+disabled by default** and must be enabled explicitly per entity in Home
+Assistant. Failed writes raise a `HomeAssistantError` and are shown in the UI.
+Optional actions are only created when the required capability is supported.
+
+| Button | Required capability | Description |
+|--------|---------------------|-------------|
+| System reboot | — | Restarts the E3DC operating system |
+| Inverter self-test | PVI extended | Starts an inverter self-test |
+| Discharge battery until empty | battery cells | Forces complete battery discharge to the end-of-discharge limit |
+| DC/DC converter to idle | DC/DC converter | Puts the DC-DC converter into idle state |
+| Charge until full | — | Forces wallbox boost/charge-full mode (per wallbox) |
+
+Protocol details:
+- `DCDC_REQ_SET_IDLE` and `DCDC_REQ_SET_POWER` are sent inside the
+  `DCDC_REQ_DATA` container with `DCDC_INDEX` (the index parameter is no
+  longer ignored); target power uses `Double64`.
+- Wallbox charge-full uses `WB_REQ_SET_CHARGE_FULL` with a `Bool` value inside
+  the `WB_REQ_DATA` container.
+- Inverter self-test, battery discharge-until-empty and system reboot use the
+  protocol-defined container/value types (`UChar8`, `Int32`, status check for
+  reboot).
 
 ## Actions
 
