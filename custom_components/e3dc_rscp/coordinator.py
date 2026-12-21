@@ -1159,40 +1159,52 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if not self.has_capability(f"pvi_extended:{idx}"):
                 continue
             if include_power:
-                try:
-                    on_grid_data = await self.hass.async_add_executor_job(
-                        self.proxy.get_pvi_on_grid, idx
-                    )
-                except HomeAssistantError as ex:
-                    self._log_loader_error(
-                        f"pvi_on_grid:{idx}",
-                        f"Failed to load PVI {idx} on-grid data",
-                        ex,
-                    )
-                    on_grid_data = None
-                if on_grid_data is not None:
-                    self._mydata[f"pvi-{idx}-on-grid"] = on_grid_data.get("on_grid")
-                    raw_error = on_grid_data.get("last_error")
-                    state, attrs = self._decode_pvi_error(raw_error)
-                    self._mydata[f"pvi-{idx}-last-error"] = state
-                    if attrs:
-                        self._mydata[f"pvi-{idx}-last-error-attributes"] = attrs
+                if self._has_enabled_hub_entities(
+                    (f"pvi-{idx}-on-grid", f"pvi-{idx}-last-error")
+                ):
+                    try:
+                        on_grid_data = await self.hass.async_add_executor_job(
+                            self.proxy.get_pvi_on_grid, idx
+                        )
+                    except HomeAssistantError as ex:
+                        self._log_loader_error(
+                            f"pvi_on_grid:{idx}",
+                            f"Failed to load PVI {idx} on-grid data",
+                            ex,
+                        )
+                        on_grid_data = None
+                    if on_grid_data is not None:
+                        self._mydata[f"pvi-{idx}-on-grid"] = on_grid_data.get("on_grid")
+                        raw_error = on_grid_data.get("last_error")
+                        state, attrs = self._decode_pvi_error(raw_error)
+                        self._mydata[f"pvi-{idx}-last-error"] = state
+                        if attrs:
+                            self._mydata[f"pvi-{idx}-last-error-attributes"] = attrs
 
-                try:
-                    power_data = await self.hass.async_add_executor_job(
-                        self.proxy.get_pvi_apparent_reactive_power, idx
-                    )
-                except HomeAssistantError as ex:
-                    self._log_loader_error(
-                        f"pvi_power:{idx}",
-                        f"Failed to load PVI {idx} apparent/reactive power",
-                        ex,
-                    )
-                else:
-                    for key, value in power_data.items():
-                        self._mydata[f"pvi-{idx}-{key}"] = value
+                power_keys = tuple(
+                    f"pvi-{idx}-{prefix}-l{phase}"
+                    for prefix in ("apparent", "reactive")
+                    for phase in (1, 2, 3)
+                )
+                if self._has_enabled_hub_entities(power_keys):
+                    try:
+                        power_data = await self.hass.async_add_executor_job(
+                            self.proxy.get_pvi_apparent_reactive_power, idx
+                        )
+                    except HomeAssistantError as ex:
+                        self._log_loader_error(
+                            f"pvi_power:{idx}",
+                            f"Failed to load PVI {idx} apparent/reactive power",
+                            ex,
+                        )
+                    else:
+                        for key, value in power_data.items():
+                            self._mydata[f"pvi-{idx}-{key}"] = value
 
             if not include_energy:
+                continue
+            energy_keys = tuple(f"pvi-{idx}-ac-energy-l{phase}" for phase in (1, 2, 3))
+            if not self._has_enabled_hub_entities(energy_keys):
                 continue
             try:
                 energy_data = await self.hass.async_add_executor_job(
