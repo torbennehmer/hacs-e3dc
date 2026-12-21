@@ -5,6 +5,18 @@ from __future__ import annotations
 from unittest.mock import AsyncMock
 
 import pytest
+from homeassistant.helpers import entity_registry as er
+
+
+def _enable_entities(hass, coordinator, keys):
+    ent_reg = er.async_get(hass)
+    for key in keys:
+        ent_reg.async_get_or_create(
+            domain=("binary_sensor" if key == "ems-generator-state" else "sensor"),
+            platform="e3dc_rscp",
+            unique_id=f"{coordinator.uid}_{key}",
+            config_entry=coordinator.config_entry,
+        )
 
 
 async def _noop_loaders(monkeypatch, coordinator):
@@ -26,9 +38,23 @@ async def _noop_loaders(monkeypatch, coordinator):
 
 
 @pytest.mark.asyncio
-async def test_update_data_respects_medium_and_slow_intervals(monkeypatch, coordinator):
+async def test_update_data_respects_medium_and_slow_intervals(
+    monkeypatch, coordinator, hass
+):
     """Medium values poll every 60s, slow values every 300s."""
     await _noop_loaders(monkeypatch, coordinator)
+    _enable_entities(
+        hass,
+        coordinator,
+        (
+            "sys-fs-use-percent",
+            "sys-update-status",
+            "ems-remaining-charge-power",
+            "ems-used-charge-limit",
+            "ems-generator-state",
+            "ems-ep-reserve",
+        ),
+    )
     coordinator._capabilities.update(
         {
             "sys_fs_usage": True,

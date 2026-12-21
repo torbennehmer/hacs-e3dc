@@ -1756,8 +1756,16 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._mydata[f"{wallbox_key}-{formatted_key}"] = value
 
             wallbox_key = wallbox["key"]
-            if include_optional and self.has_wallbox_capability(
-                wallbox["index"], "wallbox_diag"
+            diag_unique_ids = (
+                f"{wallbox_key}_{wallbox_key}-diag-errors",
+                f"{wallbox_key}_{wallbox_key}-diag-warnings",
+                f"{wallbox_key}_{wallbox_key}-diag-temp-1",
+                f"{wallbox_key}_{wallbox_key}-diag-temp-2",
+            )
+            if (
+                include_optional
+                and self.has_wallbox_capability(wallbox["index"], "wallbox_diag")
+                and self._has_enabled_unique_ids(diag_unique_ids)
             ):
                 try:
                     diag_data: dict[str, Any] = await self.hass.async_add_executor_job(
@@ -1783,8 +1791,22 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         "diag_temp_2"
                     )
 
-            if include_optional and self.has_wallbox_capability(
-                wallbox["index"], "wallbox_phases"
+            phase_unique_ids = tuple(
+                f"{wallbox_key}_{wallbox_key}-{suffix}"
+                for suffix in (
+                    "power-l1",
+                    "power-l2",
+                    "power-l3",
+                    "energy-l1",
+                    "energy-l2",
+                    "energy-l3",
+                    "active-phases",
+                )
+            )
+            if (
+                include_optional
+                and self.has_wallbox_capability(wallbox["index"], "wallbox_phases")
+                and self._has_enabled_unique_ids(phase_unique_ids)
             ):
                 try:
                     phase_data: dict[str, Any] = await self.hass.async_add_executor_job(

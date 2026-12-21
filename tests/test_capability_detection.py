@@ -705,8 +705,22 @@ async def test_wallbox_capabilities_are_per_wallbox(coordinator):
     assert coordinator.has_wallbox_capability(1, "wallbox_phases") is True
 
 
+def _register_wallbox_entities(hass, coordinator, wallbox_key, suffixes, *, enabled):
+    from homeassistant.helpers import entity_registry as er
+
+    ent_reg = er.async_get(hass)
+    for suffix in suffixes:
+        ent_reg.async_get_or_create(
+            domain="sensor",
+            platform="e3dc_rscp",
+            unique_id=f"{wallbox_key}_{wallbox_key}-{suffix}",
+            config_entry=coordinator.config_entry,
+            disabled_by=None if enabled else er.RegistryEntryDisabler.INTEGRATION,
+        )
+
+
 @pytest.mark.asyncio
-async def test_wallbox_optional_polling_only_when_due(coordinator):
+async def test_wallbox_optional_polling_only_when_due(coordinator, hass):
     """Optional wallbox data is only requested on medium polls."""
     coordinator._wallboxes = [
         {"index": 0, "key": "wb0", "deviceInfo": MagicMock()},
@@ -734,6 +748,21 @@ async def test_wallbox_optional_polling_only_when_due(coordinator):
         "energy_l1": 1.234,
         "active_phases": 7,
     }
+    _register_wallbox_entities(
+        hass,
+        coordinator,
+        "wb0",
+        (
+            "diag-errors",
+            "diag-warnings",
+            "diag-temp-1",
+            "diag-temp-2",
+            "power-l1",
+            "energy-l1",
+            "active-phases",
+        ),
+        enabled=True,
+    )
 
     await coordinator._load_and_process_wallbox_data(include_optional=False)
     coordinator.proxy.get_wallbox_diagnostics.assert_not_called()
@@ -783,3 +812,43 @@ async def test_wallbox_probe_retries_are_capped(coordinator, monkeypatch):
         1 + coordinator_module._MAX_CAPABILITY_RETRIES
     )
     reload.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_wallbox_optional_skips_disabled_entities(coordinator, hass):
+    """Disabled optional wallbox entities do not trigger RSCP polling."""
+    coordinator._wallboxes = [
+        {"index": 0, "key": "wb0", "deviceInfo": MagicMock()},
+    ]
+    coordinator._wallbox_capabilities = {
+        0: {"wallbox_diag": True, "wallbox_phases": True}
+    }
+    coordinator._mydata = {}
+    coordinator.data = coordinator._mydata
+    coordinator.proxy.get_wallbox_data.return_value = {}
+    coordinator.proxy.get_wallbox_ems_settings.return_value = {
+        "battery-before-car-mode": False,
+        "battery-to-car-mode": False,
+        "battery-wallbox-discharge-limit": 0,
+        "wallbox-enforce-power-assignment": False,
+    }
+    _register_wallbox_entities(
+        hass,
+        coordinator,
+        "wb0",
+        (
+            "diag-errors",
+            "diag-warnings",
+            "diag-temp-1",
+            "diag-temp-2",
+            "power-l1",
+            "energy-l1",
+            "active-phases",
+        ),
+        enabled=False,
+    )
+
+    await coordinator._load_and_process_wallbox_data(include_optional=True)
+
+    coordinator.proxy.get_wallbox_diagnostics.assert_not_called()
+    coordinator.proxy.get_wallbox_phase_data.assert_not_called()
