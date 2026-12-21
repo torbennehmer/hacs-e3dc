@@ -86,6 +86,7 @@ class E3DCProxy:
         # TODO: move to readonly properties
         self.e3dc: E3DC = None
         self.e3dc_config: dict[str, Any] = {}
+        self._batteries_config: list[dict[str, Any]] | None = None
         self._hass: HomeAssistant = _hass
         self._config: ConfigEntry = _config
         self._host: str
@@ -124,6 +125,7 @@ class E3DCProxy:
         )
 
         self.e3dc_config = config
+        self._batteries_config = None
 
     @e3dc_call
     def disconnect(self) -> None:
@@ -330,24 +332,37 @@ class E3DCProxy:
 
     @e3dc_call
     def get_batteries(self) -> list[dict[str, Any]]:
-        """Return general information about installed batteries."""
-        return self.e3dc.get_batteries()
+        """Return general information about installed batteries.
+
+        This scans the E3DC for battery indexes, every missing index forces
+        pye3dc to reconnect, so the result is cached for get_battery_data.
+        """
+        self._batteries_config = self.e3dc.get_batteries(keepAlive=True)
+        return self._batteries_config
 
     @e3dc_call
     def get_battery_data(self) -> list[dict[str, Any]]:
         """Return sensor data for all installed battery packs."""
-        # Get battery configuration to determine how many packs exist
-        batteries_config = self.e3dc.get_batteries()
+        # The battery configuration does not change at runtime, scanning for it
+        # on every poll costs one reconnect per missing battery index.
+        batteries_config = self._batteries_config
+        if batteries_config is None:
+            batteries_config = self.e3dc.get_batteries(keepAlive=True)
+            if isinstance(batteries_config, list) and batteries_config:
+                # Do not cache an empty scan, the batteries might just not be
+                # ready yet.
+                self._batteries_config = batteries_config
 
         if not isinstance(batteries_config, list) or len(batteries_config) == 0:
             # No batteries configured, return empty list
             return []
 
-        # Fetch data for each battery pack
+        # Fetch data for each battery pack, keeping the connection open so the
+        # next request does not have to start a new session.
         battery_data_list = []
         for battery_config in batteries_config:
             pack_index = battery_config.get("index", 0)
-            pack_data = self.e3dc.get_battery_data(batIndex=pack_index)
+            pack_data = self.e3dc.get_battery_data(batIndex=pack_index, keepAlive=True)
             battery_data_list.append(pack_data)
 
         return battery_data_list
