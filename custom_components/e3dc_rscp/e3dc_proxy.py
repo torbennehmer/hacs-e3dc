@@ -54,6 +54,10 @@ def _is_unsupported_exception(ex: Exception) -> bool:
     return False
 
 
+class E3DCAlreadyInUseError(HomeAssistantError):
+    """The E3DC rejected a request with RSCP_ERR_ALREADY_IN_USE."""
+
+
 class ThreadSafeE3DC(E3DC):
     """Thread-safe version of E3DC."""
 
@@ -66,6 +70,20 @@ class ThreadSafeE3DC(E3DC):
         """Thread-safe sendRequest."""
         with self._lock:
             return super().sendRequest(*args, **kwargs)
+
+
+def _is_already_in_use(ex: SendError) -> bool:
+    """Check whether a SendError was caused by RSCP_ERR_ALREADY_IN_USE.
+
+    pye3dc raises SendError from within its retry handler, so the underlying
+    CommunicationError, carrying the RSCP error name, is the implicit context.
+    """
+    cause = ex.__cause__ or ex.__context__
+    return (
+        isinstance(cause, CommunicationError)
+        and len(cause.args) > 0
+        and cause.args[0] == RscpError.RSCP_ERR_ALREADY_IN_USE.name
+    )
 
 
 def e3dc_call(func) -> Callable[..., Any]:
@@ -86,6 +104,10 @@ def e3dc_call(func) -> Callable[..., Any]:
                     "Feature not supported by E3DC"
                 ) from ex
             _LOGGER.debug("Communication error with E3DC: %s", ex, exc_info=True)
+            if _is_already_in_use(ex):
+                raise E3DCAlreadyInUseError(
+                    "Communication Failure: E3DC rejected request as already in use"
+                ) from ex
             raise HomeAssistantError(
                 "Communication Failure: Failed to send data"
             ) from ex
@@ -966,28 +988,31 @@ class E3DCProxy:
         return data
 
     @e3dc_call
-    def set_power_mode(self, mode: int = 0, value: int = 0) -> int:
-        """Set the E3DC power mode and value."""
-        data = self.e3dc.sendRequest(
-            (
-                RscpTag.EMS_REQ_SET_POWER,
-                RscpType.Container,
-                [
-                    (
-                        RscpTag.EMS_REQ_SET_POWER_MODE,
-                        RscpType.UChar8,
-                        mode if mode is not None else 0,
-                    ),
-                    (
-                        RscpTag.EMS_REQ_SET_POWER_VALUE,
-                        RscpType.Int32,
-                        value if value is not None else 0,
-                    ),
-                ],
-            ),
-            keepAlive=True,
+    def set_power_mode(self, mode: int = 0, value: int = 0, retries: int = 3) -> int:
+        """Set the E3DC power mode and value.
+
+        ``retries`` is passed to pye3dc, which retries immediately. A rejection
+        with RSCP_ERR_ALREADY_IN_USE is raised as E3DCAlreadyInUseError, so the
+        caller can retry with a delay.
+        """
+        request = (
+            RscpTag.EMS_REQ_SET_POWER,
+            RscpType.Container,
+            [
+                (
+                    RscpTag.EMS_REQ_SET_POWER_MODE,
+                    RscpType.UChar8,
+                    mode if mode is not None else 0,
+                ),
+                (
+                    RscpTag.EMS_REQ_SET_POWER_VALUE,
+                    RscpType.Int32,
+                    value if value is not None else 0,
+                ),
+            ],
         )
 
+        data = self.e3dc.sendRequest(request, retries=retries, keepAlive=True)
         return rscpFindTag(data, RscpTag.EMS_SET_POWER)[2]
 
     @e3dc_call
