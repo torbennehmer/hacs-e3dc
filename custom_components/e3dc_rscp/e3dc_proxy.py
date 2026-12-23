@@ -424,14 +424,13 @@ class E3DCProxy:
 
     @e3dc_call
     def get_dcdc_data(self, dcdc_index: int = 0, retries: int = 3) -> dict[str, Any]:
-        """Get DC-DC converter status, voltages, currents and power metrics."""
+        """Get DC-DC converter voltages, currents and power metrics."""
         req = self.e3dc.sendRequest(
             (
                 RscpTag.DCDC_REQ_DATA,
                 RscpType.Container,
                 [
                     (RscpTag.DCDC_INDEX, RscpType.Uint16, dcdc_index),
-                    (RscpTag.DCDC_REQ_STATUS_AS_STRING, RscpType.NoneType, None),
                     (RscpTag.DCDC_REQ_U_BAT, RscpType.NoneType, None),
                     (RscpTag.DCDC_REQ_U_DCL, RscpType.NoneType, None),
                     (RscpTag.DCDC_REQ_I_BAT, RscpType.NoneType, None),
@@ -444,14 +443,6 @@ class E3DCProxy:
             keepAlive=True,
         )
         result: dict[str, Any] = {}
-        status_str = rscpFindTag(req, RscpTag.DCDC_STATUS_AS_STRING)
-        if status_str is not None:
-            result["state"] = _sanitize_rscp_value(
-                rscpFindTagIndex(status_str, RscpTag.DCDC_STATE_AS_STRING)
-            )
-            result["substate"] = _sanitize_rscp_value(
-                rscpFindTagIndex(status_str, RscpTag.DCDC_SUBSTATE_AS_STRING)
-            )
         result["u_bat"] = _sanitize_rscp_value(
             rscpFindTagIndex(req, RscpTag.DCDC_U_BAT)
         )
@@ -498,45 +489,6 @@ class E3DCProxy:
                 rscpFindTagIndex(req, RscpTag.BAT_MIN_DCB_CELL_VOLTAGE)
             ),
         }
-
-    @e3dc_call
-    def get_battery_internals(
-        self, bat_index: int = 0, retries: int = 3
-    ) -> dict[str, Any]:
-        """Get battery internal measurements (BPM status, internals)."""
-        req = self.e3dc.sendRequest(
-            (
-                RscpTag.BAT_REQ_DATA,
-                RscpType.Container,
-                [
-                    (RscpTag.BAT_INDEX, RscpType.Uint16, bat_index),
-                    (RscpTag.BAT_REQ_BPM_STATUS, RscpType.NoneType, None),
-                    (RscpTag.BAT_REQ_INTERNALS, RscpType.NoneType, None),
-                ],
-            ),
-            retries=retries,
-            keepAlive=True,
-        )
-        result: dict[str, Any] = {
-            "bpm_status": _sanitize_rscp_value(
-                rscpFindTagIndex(req, RscpTag.BAT_BPM_STATUS)
-            ),
-        }
-        internals = rscpFindTag(req, RscpTag.BAT_INTERNALS)
-        if internals is not None:
-            result["internal_max_charge_current"] = _sanitize_rscp_value(
-                rscpFindTagIndex(
-                    internals,
-                    RscpTag.BAT_INTERNAL_MAX_CHARGE_CURRENT,
-                )
-            )
-            result["internal_max_discharge_current"] = _sanitize_rscp_value(
-                rscpFindTagIndex(
-                    internals,
-                    RscpTag.BAT_INTERNAL_MAX_DISCHARGE_CURRENT,
-                )
-            )
-        return result
 
     @e3dc_call
     def get_fs_usage(self, retries: int = 3) -> dict[str, Any]:

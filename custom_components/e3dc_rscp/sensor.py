@@ -573,20 +573,6 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
 
 DCDC_SENSOR_DESCRIPTION_TEMPLATES: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
-        key="state",
-        translation_key="dcdc-state",
-        icon="mdi:current-dc",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
-    ),
-    E3DCSensorEntityDescription(
-        key="substate",
-        translation_key="dcdc-substate",
-        icon="mdi:current-dc",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
-    ),
-    E3DCSensorEntityDescription(
         key="u-bat",
         translation_key="dcdc-u-bat",
         entity_registry_enabled_default=False,
@@ -683,16 +669,6 @@ BATTERY_EXTENDED_SENSOR_DESCRIPTIONS: Final[
             entity_category=EntityCategory.DIAGNOSTIC,
             suggested_display_precision=3,
             entity_registry_enabled_default=False,
-        ),
-    ),
-    (
-        "battery_bpm",
-        E3DCSensorEntityDescription(
-            key="bpm-status",
-            translation_key="bat-bpm-status",
-            entity_registry_enabled_default=False,
-            icon="mdi:information-outline",
-            entity_category=EntityCategory.DIAGNOSTIC,
         ),
     ),
 )
@@ -1153,7 +1129,7 @@ def _build_dcdc_sensors(
 def _build_battery_extended_sensors(
     coordinator: E3DCCoordinator, unique_id: str
 ) -> list["E3DCSensor"]:
-    """Build per-pack cell voltage and BPM sensors for supported packs."""
+    """Build per-pack cell voltage sensors for supported packs."""
     if not coordinator.create_battery_devices:
         return []
     entities: list[E3DCSensor] = []

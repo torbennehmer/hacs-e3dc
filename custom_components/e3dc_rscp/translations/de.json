@@ -306,12 +306,6 @@
                     "updating-hardware": "Hardware wird aktualisiert"
                 }
             },
-            "dcdc-state": {
-                "name": "DC/DC-Wandler {index} Zustand"
-            },
-            "dcdc-substate": {
-                "name": "DC/DC-Wandler {index} Unterzustand"
-            },
             "dcdc-u-bat": {
                 "name": "DC/DC-Wandler {index} Batteriespannung"
             },
@@ -335,9 +329,6 @@
             },
             "bat-min-cell-voltage": {
                 "name": "Minimale Zellspannung ({index})"
-            },
-            "bat-bpm-status": {
-                "name": "Batterie-BPM-Status ({index})"
             },
             "system-battery-discharge-minimum-default": {
                 "name": "Minimale Systementladeleistung"

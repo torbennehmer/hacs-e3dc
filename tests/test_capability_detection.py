@@ -247,10 +247,8 @@ async def test_multiple_battery_and_dcdc_indices(coordinator, hass):
         "max_cell_voltage": 3.6 + idx * 0.1,
         "min_cell_voltage": 3.4 + idx * 0.1,
     }
-    proxy.get_battery_internals.return_value = {"bpm_status": 1}
     proxy.get_dcdc_count.return_value = 2
     proxy.get_dcdc_data.side_effect = lambda idx, **kwargs: {
-        "state": "RUN" if idx == 1 else "IDLE",
         "u_bat": 50 + idx,
     }
 
@@ -260,7 +258,6 @@ async def test_multiple_battery_and_dcdc_indices(coordinator, hass):
     assert coordinator.dcdc_indices == [0, 1]
     assert coordinator.has_capability("battery_cells:0")
     assert coordinator.has_capability("battery_cells:2")
-    assert coordinator.has_capability("battery_bpm:2")
     assert coordinator.has_capability("dcdc:0")
     assert coordinator.has_capability("dcdc:1")
     proxy.get_battery_cell_voltage_range.assert_any_call(0, retries=0)
@@ -270,25 +267,20 @@ async def test_multiple_battery_and_dcdc_indices(coordinator, hass):
     for key in (
         "bat-0-max-cell-voltage",
         "bat-0-min-cell-voltage",
-        "bat-0-bpm-status",
         "bat-2-max-cell-voltage",
         "bat-2-min-cell-voltage",
-        "bat-2-bpm-status",
     ):
         _register_hub_entity(hass, coordinator, "sensor", key, enabled=True)
     for idx in (0, 1):
         _register_hub_entity(
-            hass, coordinator, "sensor", f"dcdc-{idx}-state", enabled=True
+            hass, coordinator, "sensor", f"dcdc-{idx}-u-bat", enabled=True
         )
 
-    await coordinator._load_and_process_battery_extended(
-        include_cells=True, include_bpm=True
-    )
+    await coordinator._load_and_process_battery_extended(include_cells=True)
     await coordinator._load_and_process_dcdc_data()
     assert coordinator._mydata["bat-0-max-cell-voltage"] == 3.6
     assert coordinator._mydata["bat-2-min-cell-voltage"] == 3.6
-    assert coordinator._mydata["bat-2-bpm-status"] == 1
-    assert coordinator._mydata["dcdc-1-state"] == "RUN"
+    assert coordinator._mydata["dcdc-1-u-bat"] == 51
     proxy.get_dcdc_data.assert_any_call(1)
     proxy.get_battery_cell_voltage_range.assert_any_call(2)
 
@@ -299,15 +291,10 @@ async def test_battery_and_dcdc_loaders_skip_without_capability(coordinator):
     _set_battery_devices(coordinator, True)
     coordinator._battery_indices = [0]
     coordinator._dcdc_indices = [0]
-    coordinator._capabilities.update(
-        {"battery_cells:0": False, "battery_bpm:0": False, "dcdc:0": False}
-    )
-    await coordinator._load_and_process_battery_extended(
-        include_cells=True, include_bpm=True
-    )
+    coordinator._capabilities.update({"battery_cells:0": False, "dcdc:0": False})
+    await coordinator._load_and_process_battery_extended(include_cells=True)
     await coordinator._load_and_process_dcdc_data()
     coordinator.proxy.get_battery_cell_voltage_range.assert_not_called()
-    coordinator.proxy.get_battery_internals.assert_not_called()
     coordinator.proxy.get_dcdc_data.assert_not_called()
 
 
@@ -322,18 +309,13 @@ async def test_battery_requests_skipped_when_battery_devices_disabled(coordinato
 
     assert coordinator.battery_indices == []
     assert not coordinator.has_capability("battery_cells:0")
-    assert not coordinator.has_capability("battery_bpm:0")
     coordinator.proxy.get_batteries.assert_not_called()
     coordinator.proxy.get_battery_cell_voltage_range.assert_not_called()
-    coordinator.proxy.get_battery_internals.assert_not_called()
 
     coordinator._battery_indices = [0]
-    coordinator._capabilities.update({"battery_cells:0": True, "battery_bpm:0": True})
-    await coordinator._load_and_process_battery_extended(
-        include_cells=True, include_bpm=True
-    )
+    coordinator._capabilities.update({"battery_cells:0": True})
+    await coordinator._load_and_process_battery_extended(include_cells=True)
     coordinator.proxy.get_battery_cell_voltage_range.assert_not_called()
-    coordinator.proxy.get_battery_internals.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -346,25 +328,20 @@ async def test_dcdc_and_battery_skip_disabled_entities(coordinator, hass):
         {
             "dcdc:0": True,
             "battery_cells:0": True,
-            "battery_bpm:0": True,
         }
     )
     for key in (
-        "dcdc-0-state",
+        "dcdc-0-u-bat",
         "bat-0-max-cell-voltage",
         "bat-0-min-cell-voltage",
-        "bat-0-bpm-status",
     ):
         _register_hub_entity(hass, coordinator, "sensor", key, enabled=False)
 
     await coordinator._load_and_process_dcdc_data()
-    await coordinator._load_and_process_battery_extended(
-        include_cells=True, include_bpm=True
-    )
+    await coordinator._load_and_process_battery_extended(include_cells=True)
 
     coordinator.proxy.get_dcdc_data.assert_not_called()
     coordinator.proxy.get_battery_cell_voltage_range.assert_not_called()
-    coordinator.proxy.get_battery_internals.assert_not_called()
 
 
 def _make_proxy():
@@ -389,20 +366,12 @@ def _make_proxy():
 
 
 def test_dcdc_container_error_strings_become_none():
-    """Nested RSCP error strings are sanitized to None in DCDC responses."""
+    """RSCP error strings are sanitized to None in DCDC responses."""
     proxy, e3dc = _make_proxy()
     e3dc.sendRequest.return_value = (
         "DCDC_REQ_DATA",
         "Container",
         [
-            (
-                "DCDC_STATUS_AS_STRING",
-                "Container",
-                [
-                    ("DCDC_STATE_AS_STRING", "CString", "IDLE"),
-                    ("DCDC_SUBSTATE_AS_STRING", "CString", "RSCP_ERR_NOT_HANDLED"),
-                ],
-            ),
             ("DCDC_U_BAT", "Float32", "RSCP_ERR_NOT_HANDLED"),
             ("DCDC_U_DCL", "Float32", 380.0),
             ("DCDC_I_BAT", "Float32", "RSCP_ERR_UNKNOWN_TAG"),
@@ -414,18 +383,18 @@ def test_dcdc_container_error_strings_become_none():
 
     data = proxy.get_dcdc_data(0, retries=0)
 
-    assert data["state"] == "IDLE"
-    assert data["substate"] is None
-    assert data["u_bat"] is None
-    assert data["u_dcl"] == 380.0
-    assert data["i_bat"] is None
-    assert data["i_dcl"] == 0.8
-    assert data["p_bat"] is None
-    assert data["p_dcl"] == 304.0
+    assert data == {
+        "u_bat": None,
+        "u_dcl": 380.0,
+        "i_bat": None,
+        "i_dcl": 0.8,
+        "p_bat": None,
+        "p_dcl": 304.0,
+    }
 
 
 def test_battery_container_error_strings_become_none():
-    """Nested RSCP error strings are sanitized in battery responses too."""
+    """RSCP error strings are sanitized in battery responses too."""
     proxy, e3dc = _make_proxy()
     e3dc.sendRequest.return_value = (
         "BAT_REQ_DATA",
@@ -437,30 +406,6 @@ def test_battery_container_error_strings_become_none():
     )
     cells = proxy.get_battery_cell_voltage_range(1, retries=0)
     assert cells == {"max_cell_voltage": None, "min_cell_voltage": 3.4}
-
-    e3dc.sendRequest.return_value = (
-        "BAT_REQ_DATA",
-        "Container",
-        [
-            ("BAT_BPM_STATUS", "UChar8", "RSCP_ERR_NOT_HANDLED"),
-            (
-                "BAT_INTERNALS",
-                "Container",
-                [
-                    (
-                        "BAT_INTERNAL_MAX_CHARGE_CURRENT",
-                        "Float32",
-                        "RSCP_ERR_UNKNOWN_TAG",
-                    ),
-                    ("BAT_INTERNAL_MAX_DISCHARGE_CURRENT", "Float32", 20.0),
-                ],
-            ),
-        ],
-    )
-    internals = proxy.get_battery_internals(1, retries=0)
-    assert internals["bpm_status"] is None
-    assert internals["internal_max_charge_current"] is None
-    assert internals["internal_max_discharge_current"] == 20.0
 
 
 @pytest.mark.asyncio
@@ -478,8 +423,7 @@ async def test_discovery_retries_and_recovers(coordinator, hass, caplog):
         "max_cell_voltage": 3.6,
         "min_cell_voltage": 3.4,
     }
-    proxy.get_battery_internals.return_value = {"bpm_status": 1}
-    proxy.get_dcdc_data.return_value = {"state": "IDLE"}
+    proxy.get_dcdc_data.return_value = {"u_bat": 50.0}
 
     await coordinator._async_detect_capabilities()
 
@@ -498,8 +442,7 @@ async def test_discovery_failure_warns_after_retries(coordinator, hass, caplog):
     proxy.get_batteries.side_effect = HomeAssistantError("battery discovery failed")
     proxy.get_dcdc_count.side_effect = HomeAssistantError("dcdc discovery failed")
     proxy.get_battery_cell_voltage_range.return_value = {"max_cell_voltage": 3.6}
-    proxy.get_battery_internals.return_value = {"bpm_status": 1}
-    proxy.get_dcdc_data.return_value = {"state": "IDLE"}
+    proxy.get_dcdc_data.return_value = {"u_bat": 50.0}
 
     with caplog.at_level("WARNING"):
         await coordinator._async_detect_capabilities()
@@ -524,8 +467,7 @@ async def test_discovery_unsupported_does_not_retry_or_warn(coordinator, hass, c
         "dcdc discovery unsupported"
     )
     proxy.get_battery_cell_voltage_range.return_value = {"max_cell_voltage": 3.6}
-    proxy.get_battery_internals.return_value = {"bpm_status": 1}
-    proxy.get_dcdc_data.return_value = {"state": "IDLE"}
+    proxy.get_dcdc_data.return_value = {"u_bat": 50.0}
 
     with caplog.at_level("WARNING"):
         await coordinator._async_detect_capabilities()

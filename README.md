@@ -227,14 +227,13 @@ Indices are discovered from the device and polled every 60 seconds.
 
 ### Battery Extended
 
-Cell voltages and BPM status are polled every 60 seconds for every discovered
-battery pack. All sensors are diagnostic entities and disabled by default.
+Cell voltages are polled every 60 seconds for every discovered battery pack.
+All sensors are diagnostic entities and disabled by default.
 
 | Entity | Unit | Enabled by default | Description |
 |--------|------|--------------------|-------------|
 | Max cell voltage | V | no | Highest individual cell voltage |
 | Min cell voltage | V | no | Lowest individual cell voltage |
-| Battery BPM status | — | no | Battery power management status code |
 
 ## Actions
 

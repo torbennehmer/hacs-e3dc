@@ -112,7 +112,7 @@ def test_battery_and_dcdc_entity_builders_cover_indices():
         "dcdc:0",
         "dcdc:1",
         "battery_cells:0",
-        "battery_bpm:2",
+        "battery_cells:2",
     }
     coordinator.has_capability.side_effect = lambda name: (
         name in coordinator.capability_set
@@ -121,9 +121,9 @@ def test_battery_and_dcdc_entity_builders_cover_indices():
 
     dcdc = _build_dcdc_sensors(coordinator, "uid")
     assert {e.entity_description.key for e in dcdc} >= {
-        "dcdc-0-state",
-        "dcdc-1-state",
+        "dcdc-0-u-bat",
         "dcdc-1-u-bat",
+        "dcdc-1-p-dcl",
     }
     assert all(
         e.entity_description.entity_registry_enabled_default is False for e in dcdc
@@ -133,7 +133,8 @@ def test_battery_and_dcdc_entity_builders_cover_indices():
     assert {e.entity_description.key for e in battery} == {
         "bat-0-max-cell-voltage",
         "bat-0-min-cell-voltage",
-        "bat-2-bpm-status",
+        "bat-2-max-cell-voltage",
+        "bat-2-min-cell-voltage",
     }
     assert all(
         e.entity_description.entity_registry_enabled_default is False for e in battery
@@ -148,8 +149,6 @@ def test_translations_cover_dcdc_and_battery_entities():
         TRANSLATIONS_DIR / "de.json",
     ]
     keys = [
-        "dcdc-state",
-        "dcdc-substate",
         "dcdc-u-bat",
         "dcdc-u-dcl",
         "dcdc-i-bat",
@@ -158,7 +157,6 @@ def test_translations_cover_dcdc_and_battery_entities():
         "dcdc-p-dcl",
         "bat-max-cell-voltage",
         "bat-min-cell-voltage",
-        "bat-bpm-status",
     ]
     for path in files:
         sensor_translations = json.loads(path.read_text())["entity"]["sensor"]

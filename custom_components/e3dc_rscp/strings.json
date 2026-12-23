@@ -306,12 +306,6 @@
           "updating-hardware": "Updating hardware"
         }
       },
-      "dcdc-state": {
-          "name": "DC/DC converter {index} state"
-      },
-      "dcdc-substate": {
-          "name": "DC/DC converter {index} substate"
-      },
       "dcdc-u-bat": {
           "name": "DC/DC converter {index} battery voltage"
       },
@@ -335,9 +329,6 @@
       },
       "bat-min-cell-voltage": {
           "name": "Min cell voltage ({index})"
-      },
-      "bat-bpm-status": {
-          "name": "Battery BPM status ({index})"
       },
       "system-battery-discharge-minimum-default": {
         "name": "System minimum discharge"

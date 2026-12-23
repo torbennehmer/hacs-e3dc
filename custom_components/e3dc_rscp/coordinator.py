@@ -436,12 +436,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     ),
                 )
             )
-            probes.append(
-                (
-                    f"battery_bpm:{idx}",
-                    partial(self.proxy.get_battery_internals, idx, retries=0),
-                )
-            )
 
         # Discover DCDC controller count (fall back to index 0).
         dcdc_indices = [0]
@@ -901,9 +895,7 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._load_and_process_dcdc_data()
 
             _LOGGER.debug("Polling battery extended data")
-            await self._load_and_process_battery_extended(
-                include_cells=True, include_bpm=True
-            )
+            await self._load_and_process_battery_extended(include_cells=True)
 
         if slow_due:
             _LOGGER.debug("Polling system info extended data")
@@ -1130,8 +1122,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             keys = tuple(
                 f"dcdc-{idx}-{suffix}"
                 for suffix in (
-                    "state",
-                    "substate",
                     "u-bat",
                     "u-dcl",
                     "i-bat",
@@ -1153,8 +1143,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue
             prefix = f"dcdc-{idx}"
             for key in (
-                "state",
-                "substate",
                 "u_bat",
                 "u_dcl",
                 "i_bat",
@@ -1167,9 +1155,9 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
 
     async def _load_and_process_battery_extended(
-        self, include_cells: bool = True, include_bpm: bool = False
+        self, include_cells: bool = True
     ) -> None:
-        """Load battery cell voltages and BPM status for all pack indices."""
+        """Load battery cell voltages for all pack indices."""
         if not self.create_battery_devices:
             return
         for idx in self._battery_indices:
@@ -1197,23 +1185,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._mydata[f"bat-{idx}-min-cell-voltage"] = cell_data.get(
                         "min_cell_voltage"
                     )
-            if (
-                include_bpm
-                and self.has_capability(f"battery_bpm:{idx}")
-                and self._has_enabled_hub_entities((f"bat-{idx}-bpm-status",))
-            ):
-                try:
-                    internals = await self.hass.async_add_executor_job(
-                        self.proxy.get_battery_internals, idx
-                    )
-                except HomeAssistantError as ex:
-                    self._log_loader_error(
-                        f"battery_bpm:{idx}",
-                        f"Failed to load battery {idx} BPM status",
-                        ex,
-                    )
-                else:
-                    self._mydata[f"bat-{idx}-bpm-status"] = internals.get("bpm_status")
 
     async def _load_and_process_system_info_extended(
         self, include_server: bool = True, include_slow: bool = False
