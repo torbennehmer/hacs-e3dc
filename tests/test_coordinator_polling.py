@@ -52,7 +52,7 @@ async def test_update_data_respects_medium_and_slow_intervals(
             "ems-remaining-charge-power",
             "ems-used-charge-limit",
             "ems-generator-state",
-            "ems-ep-reserve",
+            "ems-ep-delay",
         ),
     )
     coordinator._capabilities.update(
@@ -63,11 +63,10 @@ async def test_update_data_respects_medium_and_slow_intervals(
             "ems_remaining": True,
             "ems_limits": True,
             "generator": True,
-            "ep_reserve": True,
+            "ep_delay": True,
             "peak_shaving": False,
             "max_fuse_power": False,
             "connected_power": False,
-            "ep_delay": False,
         }
     )
     coordinator._pending_capability_probes = {}
@@ -82,18 +81,18 @@ async def test_update_data_respects_medium_and_slow_intervals(
         "used-charge-limit": 50
     }
     coordinator.proxy.get_generator_state.return_value = {"generator_state": 0}
-    coordinator.proxy.get_ep_reserve.return_value = 50
+    coordinator.proxy.get_ep_delay.return_value = 10
 
     await coordinator._async_update_data()
     assert coordinator.proxy.get_fs_usage.call_count == 1
-    assert coordinator.proxy.get_ep_reserve.call_count == 1
+    assert coordinator.proxy.get_ep_delay.call_count == 1
     assert coordinator.proxy.get_remaining_battery_power.call_count == 1
     assert coordinator._next_medium_update > 0
     assert coordinator._next_slow_update > 0
 
     await coordinator._async_update_data()
     assert coordinator.proxy.get_fs_usage.call_count == 1
-    assert coordinator.proxy.get_ep_reserve.call_count == 1
+    assert coordinator.proxy.get_ep_delay.call_count == 1
     assert coordinator.proxy.get_remaining_battery_power.call_count == 1
 
     coordinator._next_medium_update = 0
@@ -104,4 +103,4 @@ async def test_update_data_respects_medium_and_slow_intervals(
     coordinator._next_slow_update = 0
     await coordinator._async_update_data()
     assert coordinator.proxy.get_fs_usage.call_count == 2
-    assert coordinator.proxy.get_ep_reserve.call_count == 2
+    assert coordinator.proxy.get_ep_delay.call_count == 2

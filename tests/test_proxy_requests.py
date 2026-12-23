@@ -259,33 +259,15 @@ class TestMonitoringGetters:
         tags = [call.args[0] for call in e3dc.sendRequestTag.call_args_list]
         assert tags == [RscpTag.SRV_REQ_IS_ONLINE, RscpTag.SYS_REQ_IS_SYSTEM_REBOOTING]
 
-    def test_get_network_info_queries_all_tags(self):
+    def test_get_network_info_queries_ip_only(self):
         proxy, e3dc = _make_proxy()
-        e3dc.sendRequestTag.side_effect = [
-            "192.168.1.10",
-            "255.255.255.0",
-            "192.168.1.1",
-            "1.1.1.1",
-            True,
-        ]
+        e3dc.sendRequestTag.return_value = "192.168.1.10"
 
         data = proxy.get_network_info(retries=0)
 
-        assert data == {
-            "ip_address": "192.168.1.10",
-            "subnet_mask": "255.255.255.0",
-            "gateway": "192.168.1.1",
-            "dns": "1.1.1.1",
-            "dhcp_status": True,
-        }
-        tags = [call.args[0] for call in e3dc.sendRequestTag.call_args_list]
-        assert tags == [
-            RscpTag.INFO_REQ_IP_ADDRESS,
-            RscpTag.INFO_REQ_SUBNET_MASK,
-            RscpTag.INFO_REQ_GATEWAY,
-            RscpTag.INFO_REQ_DNS,
-            RscpTag.INFO_REQ_DHCP_STATUS,
-        ]
+        assert data == {"ip_address": "192.168.1.10"}
+        assert e3dc.sendRequestTag.call_count == 1
+        assert e3dc.sendRequestTag.call_args.args[0] is RscpTag.INFO_REQ_IP_ADDRESS
 
     def test_ems_limits_use_kebab_keys(self):
         proxy, e3dc = _make_proxy()

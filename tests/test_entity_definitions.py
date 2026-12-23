@@ -340,7 +340,6 @@ def test_all_new_monitoring_entities_disabled_by_default():
         "ems-remaining-discharge-power",
         "ems-used-charge-limit",
         "ems-used-discharge-limit",
-        "ems-ep-reserve",
         "ems-peak-shaving-power",
         "ems-max-fuse-power",
         "ems-connected-power",
