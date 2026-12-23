@@ -31,7 +31,7 @@ async def _noop_loaders(monkeypatch, coordinator):
         "_load_and_process_pvi_strings_data",
         "_load_and_process_wallbox_data",
         "_load_and_process_db_data_today",
-        "_load_and_process_db_data_timespan",
+        "_load_and_process_db_data_period",
     ):
         monkeypatch.setattr(coordinator, name, AsyncMock())
     coordinator._next_stat_update = 10**12
