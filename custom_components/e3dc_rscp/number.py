@@ -12,7 +12,7 @@ from homeassistant.components.number import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.const import EntityCategory, UnitOfRatio
+from homeassistant.const import EntityCategory, UnitOfEnergy, UnitOfRatio
 
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -23,6 +23,11 @@ from .coordinator import E3DCCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
+# Installed capacities below this are not plausible, some units report 0 or Ah
+# instead of Wh (see issue #45).
+_MIN_PLAUSIBLE_CAPACITY_WH = 1000
+_FALLBACK_MAX_EMERGENCY_POWER_RESERVE_WH = 100_000
+
 
 @dataclass(slots=True, frozen=True)
 class E3DCNumberEntityDescription(NumberEntityDescription):
@@ -32,6 +37,16 @@ class E3DCNumberEntityDescription(NumberEntityDescription):
     async_set_native_value_action: (
         Callable[[E3DCCoordinator, float, int], Coroutine[Any, Any, bool]] | None
     ) = None
+
+
+def _max_emergency_power_reserve(data: dict[str, Any]) -> int:
+    """Return the upper limit for the emergency power reserve in Wh."""
+    if max_reserve := int(data.get("emergency-power-reserve-max") or 0):
+        return max_reserve
+    capacity = int(data.get("system-battery-installed-capacity") or 0)
+    if capacity >= _MIN_PLAUSIBLE_CAPACITY_WH:
+        return capacity
+    return _FALLBACK_MAX_EMERGENCY_POWER_RESERVE_WH
 
 
 async def async_setup_entry(
@@ -71,6 +86,28 @@ async def async_setup_entry(
             entities.append(E3DCNumber(coordinator, desc, entry.unique_id))
         else:
             entities.append(E3DCNumber(coordinator, description, entry.unique_id))
+
+    # Add the emergency power reserve if the E3DC reports one.
+    if coordinator.has_capability("emergency_power_reserve"):
+        emergency_power_reserve_description = E3DCNumberEntityDescription(
+            key="emergency-power-reserve",
+            translation_key="emergency-power-reserve",
+            icon="mdi:battery-lock",
+            native_min_value=0,
+            native_max_value=_max_emergency_power_reserve(coordinator.data),
+            native_step=1,
+            device_class=NumberDeviceClass.ENERGY_STORAGE,
+            entity_category=EntityCategory.CONFIG,
+            native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
+            async_set_native_value_action=lambda coordinator, value: (
+                coordinator.async_set_emergency_power_reserve(int(value))
+            ),
+        )
+        entities.append(
+            E3DCNumber(
+                coordinator, emergency_power_reserve_description, entry.unique_id
+            )
+        )
 
     # Add Number descriptions for wallboxes
     for wallbox in coordinator.wallboxes:

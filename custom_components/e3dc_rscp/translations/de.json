@@ -909,6 +909,9 @@
             },
             "battery-wallbox-discharge-limit": {
                 "name": "SOC-Grenze Batterie für Wallbox"
+            },
+            "emergency-power-reserve": {
+                "name": "Notstromreserve"
             }
         }
     },

@@ -47,6 +47,10 @@ def _supported_system_probes(coordinator):
     proxy.get_network_info.return_value = {"ip_address": "192.168.1.10"}
     proxy.get_server_online_status.return_value = {"server_online": True}
     proxy.get_update_status.return_value = 0
+    proxy.get_emergency_power_reserve.return_value = {
+        "energy": 5907.0,
+        "max-energy": 11813.51,
+    }
 
 
 @pytest.mark.asyncio
@@ -61,6 +65,7 @@ async def test_supported_probes_are_cached(coordinator):
         "sys_network": True,
         "sys_server": True,
         "sys_update": True,
+        "emergency_power_reserve": True,
     }
     assert coordinator.has_capability("sys_network") is True
 

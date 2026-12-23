@@ -119,6 +119,13 @@ class _DiagnosticsDumper:
             "EMS_REQ_IP_REMOTE_CONTROL": self._query_data_for_dump(
                 self.proxy.get_remote_control_ip
             ),
+            "capabilities": self.coordinator.capabilities,
+            "SE_REQ_EP_RESERVE": self._query_data_for_dump(
+                lambda: self.e3dc.sendRequest(
+                    (RscpTag.SE_REQ_EP_RESERVE, RscpType.NoneType, None),
+                    keepAlive=True,
+                )
+            ),
         }
 
     def _query_data_for_dump(self, call: Callable[[], Any]) -> Any:

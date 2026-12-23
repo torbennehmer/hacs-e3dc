@@ -43,6 +43,7 @@ code.
   - [Initate manual battery charging](#initate-manual-battery-charging)
   - [Set maximum wallbox charging current](#set-maximum-wallbox-charging-current)
   - [Set power mode](#set-power-mode)
+- [Emergency power reserve](#emergency-power-reserve)
 - [Optional Battery Pack and Module Devices](#optional-battery-pack-and-module-devices)
 - [Upstream source](#upstream-source)
 
@@ -285,6 +286,19 @@ different modes available:
   the battery.
 
 Charge and discharge modes need `power` to be set in Watts.
+
+## Emergency power reserve
+
+If your E3DC reports an emergency power reserve, the integration adds the number
+entity *Emergency power reserve*. It shows the reserve in Wh, the same value the
+E3DC displays in kWh, and changing it sets the reserve on the unit. The upper
+limit is the largest reserve the E3DC accepts, which it reports itself. If it
+does not, the installed battery capacity is used, or 100 kWh if that is not
+plausible either. The reserve is read once per minute.
+
+**Be aware:** if the new reserve is larger than the energy currently stored in
+the battery, the E3DC charges the battery from the grid right away until the
+reserve is filled.
 
 ## Optional Battery Pack and Module Devices
 
