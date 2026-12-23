@@ -428,19 +428,6 @@ class E3DCProxy:
         }
 
     @e3dc_call
-    def get_ep_reserve(self, retries: int = 3) -> Any:
-        """Get emergency power reserve in watt-hours."""
-        req = self.e3dc.sendRequest(
-            (RscpTag.SE_REQ_EP_RESERVE, RscpType.NoneType, None),
-            retries=retries,
-            keepAlive=True,
-        )
-        value = rscpFindTagIndex(req, RscpTag.SE_PARAM_EP_RESERVE_W)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return None
-        return value
-
-    @e3dc_call
     def get_generator_state(self, retries: int = 3) -> dict[str, Any]:
         """Get generator state."""
         state = self.e3dc.sendRequestTag(
