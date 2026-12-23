@@ -578,7 +578,6 @@ async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass
             "ems_remaining": False,
             "ems_limits": False,
             "generator": False,
-            "ep_reserve": False,
             "peak_shaving": False,
             "max_fuse_power": False,
             "connected_power": False,
@@ -592,14 +591,12 @@ async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass
     coordinator.proxy.get_remaining_battery_power.assert_not_called()
     coordinator.proxy.get_used_charge_discharge_limits.assert_not_called()
     coordinator.proxy.get_generator_state.assert_not_called()
-    coordinator.proxy.get_ep_reserve.assert_not_called()
 
     coordinator._capabilities.update(
         {
             "ems_remaining": True,
             "ems_limits": True,
             "generator": True,
-            "ep_reserve": True,
             "peak_shaving": True,
             "max_fuse_power": True,
             "connected_power": True,
@@ -615,7 +612,6 @@ async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass
         "used-discharge-limit": 900,
     }
     coordinator.proxy.get_generator_state.return_value = {"generator_state": 1}
-    coordinator.proxy.get_ep_reserve.return_value = 50
     coordinator.proxy.get_peak_shaving_power.return_value = 5000
     coordinator.proxy.get_ep_delay.return_value = 10
     coordinator.proxy.get_max_fuse_power.return_value = 24150
@@ -626,7 +622,6 @@ async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass
         "ems-used-charge-limit",
         "ems-used-discharge-limit",
         "ems-generator-state",
-        "ems-ep-reserve",
         "ems-peak-shaving-power",
         "ems-max-fuse-power",
         "ems-connected-power",
@@ -648,7 +643,6 @@ async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass
     assert coordinator._mydata["ems-remaining-charge-power"] == 3000
     assert coordinator._mydata["ems-used-charge-limit"] == 1000
     assert coordinator._mydata["ems-generator-state"] is True
-    assert coordinator._mydata["ems-ep-reserve"] == 50
     assert coordinator._mydata["ems-connected-power"] == 7560
 
 
@@ -660,7 +654,6 @@ async def test_ems_loaders_skip_disabled_entities(coordinator, hass):
             "ems_remaining": True,
             "ems_limits": True,
             "generator": True,
-            "ep_reserve": True,
             "peak_shaving": True,
             "max_fuse_power": True,
             "connected_power": True,
@@ -673,7 +666,6 @@ async def test_ems_loaders_skip_disabled_entities(coordinator, hass):
         "ems-used-charge-limit",
         "ems-used-discharge-limit",
         "ems-generator-state",
-        "ems-ep-reserve",
         "ems-peak-shaving-power",
         "ems-max-fuse-power",
         "ems-connected-power",
@@ -695,7 +687,6 @@ async def test_ems_loaders_skip_disabled_entities(coordinator, hass):
     coordinator.proxy.get_remaining_battery_power.assert_not_called()
     coordinator.proxy.get_used_charge_discharge_limits.assert_not_called()
     coordinator.proxy.get_generator_state.assert_not_called()
-    coordinator.proxy.get_ep_reserve.assert_not_called()
     coordinator.proxy.get_peak_shaving_power.assert_not_called()
     coordinator.proxy.get_max_fuse_power.assert_not_called()
     coordinator.proxy.get_connected_power.assert_not_called()

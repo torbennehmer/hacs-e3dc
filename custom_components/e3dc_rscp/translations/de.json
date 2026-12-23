@@ -354,9 +354,6 @@
             "ems-used-discharge-limit": {
                 "name": "Aktives Entladelimit"
             },
-            "ems-ep-reserve": {
-                "name": "Notstromreserve"
-            },
             "ems-peak-shaving-power": {
                 "name": "Peak-Shaving-Leistungslimit"
             },

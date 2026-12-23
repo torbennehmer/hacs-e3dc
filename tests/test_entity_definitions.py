@@ -246,7 +246,6 @@ def test_ems_entities_disabled_and_translated():
         "ems-remaining-discharge-power",
         "ems-used-charge-limit",
         "ems-used-discharge-limit",
-        "ems-ep-reserve",
         "ems-peak-shaving-power",
         "ems-max-fuse-power",
         "ems-connected-power",

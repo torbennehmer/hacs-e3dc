@@ -260,7 +260,6 @@ All new EMS entities are diagnostic and disabled by default.
 | Used charge limit | W | no | Currently active charge power limit |
 | Used discharge limit | W | no | Currently active discharge power limit |
 | Generator active | — | no | Generator state (binary sensor) |
-| Emergency power reserve | Wh | no | Emergency power reserve (read-only) |
 | Peak shaving power limit | W | no | Peak shaving limit (read-only) |
 | Maximum fuse power | W | no | Maximum fuse power setting (read-only) |
 | Connected power | W | no | Connected power setting (read-only) |

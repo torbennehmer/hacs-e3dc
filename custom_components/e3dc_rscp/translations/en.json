@@ -354,9 +354,6 @@
             "ems-used-discharge-limit": {
                 "name": "Used discharge limit"
             },
-            "ems-ep-reserve": {
-                "name": "Emergency power reserve"
-            },
             "ems-peak-shaving-power": {
                 "name": "Peak shaving power limit"
             },

@@ -422,10 +422,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     partial(self.proxy.get_generator_state, retries=0),
                 ),
                 (
-                    "ep_reserve",
-                    partial(self.proxy.get_ep_reserve, retries=0),
-                ),
-                (
                     "peak_shaving",
                     partial(self.proxy.get_peak_shaving_power, retries=0),
                 ),
@@ -1256,7 +1252,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _load_and_process_ems_extended(self) -> None:
         """Load slowly changing read-only EMS settings."""
         readers: tuple[tuple[str, str, Any], ...] = (
-            ("ep_reserve", "ems-ep-reserve", self.proxy.get_ep_reserve),
             (
                 "peak_shaving",
                 "ems-peak-shaving-power",
