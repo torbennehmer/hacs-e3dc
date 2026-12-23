@@ -509,3 +509,29 @@ async def test_discovery_failure_warns_after_retries(coordinator, hass, caplog):
     assert proxy.get_batteries.call_count == 3
     assert proxy.get_dcdc_count.call_count == 3
     assert "Reload the integration" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_discovery_unsupported_does_not_retry_or_warn(coordinator, hass, caplog):
+    """Unsupported discovery requests fall back immediately without a warning."""
+    _set_battery_devices(coordinator, True)
+    _supported_system_probes(coordinator)
+    proxy = coordinator.proxy
+    proxy.get_batteries.side_effect = E3DCFeatureUnsupportedError(
+        "battery discovery unsupported"
+    )
+    proxy.get_dcdc_count.side_effect = E3DCFeatureUnsupportedError(
+        "dcdc discovery unsupported"
+    )
+    proxy.get_battery_cell_voltage_range.return_value = {"max_cell_voltage": 3.6}
+    proxy.get_battery_internals.return_value = {"bpm_status": 1}
+    proxy.get_dcdc_data.return_value = {"state": "IDLE"}
+
+    with caplog.at_level("WARNING"):
+        await coordinator._async_detect_capabilities()
+
+    assert coordinator.battery_indices == [0]
+    assert coordinator.dcdc_indices == [0]
+    assert proxy.get_batteries.call_count == 1
+    assert proxy.get_dcdc_count.call_count == 1
+    assert "Reload the integration" not in caplog.text

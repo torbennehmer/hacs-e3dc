@@ -348,6 +348,11 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for attempt in range(attempts):
             try:
                 return await self.hass.async_add_executor_job(func)
+            except E3DCFeatureUnsupportedError as ex:
+                # The device does not implement this discovery request at all;
+                # retrying or suggesting a reload would not help.
+                _LOGGER.debug("%s discovery not supported: %s", name, ex)
+                return None
             except Exception as ex:  # noqa: BLE001 - discovery must not fail setup
                 last_error = ex
                 _LOGGER.debug(
