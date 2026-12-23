@@ -265,6 +265,22 @@ All new EMS entities are diagnostic and disabled by default.
 | Connected power | W | no | Connected power setting (read-only) |
 | Emergency power delay | s | no | Delay before emergency power activates (read-only) |
 
+`Remaining charge/discharge power` is the still available headroom: E3DC
+calculates it by subtracting the current charging or discharging power from
+the current limit (`EMS_REMAINING_BAT_CHARGE_POWER` /
+`EMS_REMAINING_BAT_DISCHARGE_POWER`, both unsigned in watts).
+
+`Used charge limit` and `Used discharge limit` (`EMS_USED_CHARGE_LIMIT` /
+`EMS_USED_DISCHARGE_LIMIT`, signed watts) are the limits currently applied by
+the EMS, not the configured user or maximum limit (`EMS_MAX_CHARGE_POWER` /
+`EMS_MAX_DISCHARGE_POWER`, which the power limit actions set) and not a
+battery or DC/DC converter limit. The applied limit can therefore be lower
+than the configured value.
+
+E3DC reports the used discharge limit as a negative value (for example
+`-6000 W` when the maximum discharge power is 6000 W); the remaining
+discharge power is reported as a positive headroom.
+
 ## Actions
 
 The integration currently provides these actions to initiate more complex
