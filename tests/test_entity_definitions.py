@@ -82,3 +82,14 @@ def test_translations_cover_new_entities():
     for key in ("sys-server-online", "sys-system-rebooting"):
         for name, content in data.items():
             assert key in content["entity"]["binary_sensor"], (name, key)
+
+
+def test_filesystem_usage_has_percent_unit():
+    """Filesystem usage sensor exposes the percent unit documented in README."""
+    from homeassistant.const import UnitOfRatio
+
+    sensors = _descriptions_by_key()
+    assert (
+        sensors["sys-fs-use-percent"].native_unit_of_measurement
+        == UnitOfRatio.PERCENTAGE
+    )

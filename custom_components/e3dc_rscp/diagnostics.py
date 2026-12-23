@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import copy
 import logging
 import re
 from traceback import format_exception
@@ -50,8 +51,9 @@ class _DiagnosticsDumper:
         self.result: dict[str, Any] = {}
 
     def create_dump(self) -> None:
-        """Create the dump data and redact pricate data, central call-in point."""
+        """Create the dump data and redact private data, central call-in point."""
         self._collect_data()
+        self.result = copy.deepcopy(self.result)
         self._redact_private_information(self.result)
 
     def get_dump(self) -> dict[str, Any]:

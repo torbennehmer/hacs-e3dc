@@ -399,24 +399,34 @@ class E3DCProxy:
 
     @e3dc_call
     def get_network_info(self, retries: int = 3) -> dict[str, Any]:
-        """Get network configuration (IP, gateway, DNS, DHCP)."""
-        return {
+        """Get network configuration (IP, gateway, DNS, DHCP).
+
+        The IP address is required because it decides whether the network
+        capability (and IP sensor) is supported. Failures of optional tags are
+        returned as None so a single unsupported tag does not hide the IP.
+        """
+        result: dict[str, Any] = {
             "ip_address": self.e3dc.sendRequestTag(
                 RscpTag.INFO_REQ_IP_ADDRESS, retries=retries, keepAlive=True
-            ),
-            "subnet_mask": self.e3dc.sendRequestTag(
-                RscpTag.INFO_REQ_SUBNET_MASK, retries=retries, keepAlive=True
-            ),
-            "gateway": self.e3dc.sendRequestTag(
-                RscpTag.INFO_REQ_GATEWAY, retries=retries, keepAlive=True
-            ),
-            "dns": self.e3dc.sendRequestTag(
-                RscpTag.INFO_REQ_DNS, retries=retries, keepAlive=True
-            ),
-            "dhcp_status": self.e3dc.sendRequestTag(
-                RscpTag.INFO_REQ_DHCP_STATUS, retries=retries, keepAlive=True
-            ),
+            )
         }
+        optional_tags = (
+            ("subnet_mask", RscpTag.INFO_REQ_SUBNET_MASK),
+            ("gateway", RscpTag.INFO_REQ_GATEWAY),
+            ("dns", RscpTag.INFO_REQ_DNS),
+            ("dhcp_status", RscpTag.INFO_REQ_DHCP_STATUS),
+        )
+        for key, tag in optional_tags:
+            try:
+                result[key] = self.e3dc.sendRequestTag(
+                    tag, retries=retries, keepAlive=True
+                )
+            except ConfigEntryAuthFailed:
+                raise
+            except HomeAssistantError as ex:
+                _LOGGER.debug("Failed to read network tag %s: %s", tag, ex)
+                result[key] = None
+        return result
 
     @e3dc_call
     def get_batteries(self) -> list[dict[str, Any]]:
