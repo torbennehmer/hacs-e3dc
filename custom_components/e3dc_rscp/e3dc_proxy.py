@@ -231,6 +231,33 @@ class E3DCProxy:
         return self.e3dc.get_system_status(keepAlive=True)
 
     @e3dc_call
+    def get_emergency_power_reserve(self, retries: int = 3) -> dict[str, Any]:
+        """Load the emergency power reserve, values the E3DC omits are None."""
+        data = self.e3dc.sendRequest(
+            (RscpTag.SE_REQ_EP_RESERVE, RscpType.NoneType, None),
+            retries=retries,
+            keepAlive=True,
+        )
+        return self._parse_emergency_power_reserve(data)
+
+    def _parse_emergency_power_reserve(self, data: Any) -> dict[str, Any]:
+        """Extract the reserve in Wh from a SE_EP_RESERVE container.
+
+        SE_PARAM_EP_RESERVE is left out on purpose: it is the share of the
+        maximum reserve, not of the battery (5907 of 11814 Wh reads as 50 %).
+        """
+
+        def number(tag: RscpTag) -> float | None:
+            # Errors come back as strings in place of the value, skip those.
+            value = rscpFindTagIndex(data, tag)
+            return value if isinstance(value, int | float) else None
+
+        return {
+            "energy": number(RscpTag.SE_PARAM_EP_RESERVE_W),
+            "max-energy": number(RscpTag.SE_PARAM_EP_RESERVE_MAX_W),
+        }
+
+    @e3dc_call
     def get_powermeters(self) -> dict[str, Any]:
         """Load available powermeters from E3DC."""
         return self.e3dc.get_powermeters(keepAlive=True)
@@ -980,6 +1007,34 @@ class E3DCProxy:
         # value.
         # TODO: Find a way to deal with the weather regulation api
         self.e3dc.set_weather_regulated_charge(enabled, True)
+
+    @e3dc_call
+    def set_emergency_power_reserve(self, energy_wh: int) -> dict[str, Any]:
+        """Set the emergency power reserve in Wh.
+
+        The E3DC answers with a SE_EP_RESERVE container holding the new reserve,
+        but without the maximum.
+
+        Raises:
+            HomeAssistantError: If the E3DC does not report the reserve back.
+
+        """
+        _LOGGER.debug("Setting emergency power reserve to %s Wh", energy_wh)
+        data = self.e3dc.sendRequest(
+            (
+                RscpTag.SE_REQ_SET_EP_RESERVE,
+                RscpType.Container,
+                [
+                    (RscpTag.SE_PARAM_INDEX, RscpType.Uint32, 0),
+                    (RscpTag.SE_PARAM_EP_RESERVE_W, RscpType.Float32, float(energy_wh)),
+                ],
+            ),
+            keepAlive=True,
+        )
+        result = self._parse_emergency_power_reserve(data)
+        if result["energy"] is None:
+            raise HomeAssistantError(f"Failed to set emergency power reserve: {data}")
+        return result
 
     @e3dc_call
     def get_power_mode(self) -> int:
