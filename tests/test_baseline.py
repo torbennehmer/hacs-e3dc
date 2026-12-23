@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 from custom_components.e3dc_rscp import binary_sensor as binary_sensor_platform
 from custom_components.e3dc_rscp import sensor as sensor_platform
 from custom_components.e3dc_rscp.const import DOMAIN
@@ -20,3 +22,10 @@ def test_existing_entity_keys_are_kebab_case():
     assert keys
     for key in keys:
         assert "_" not in key, key
+
+
+def test_coordinator_fixture_shares_mocked_proxy(coordinator, config_entry):
+    """The mocked proxy is created before the coordinator and battery manager."""
+    assert isinstance(coordinator.proxy, MagicMock)
+    assert coordinator.battery_manager.proxy is coordinator.proxy
+    assert coordinator.config_entry is config_entry

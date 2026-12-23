@@ -5,8 +5,10 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
+from homeassistant import config_entries
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.e3dc_rscp import coordinator as coordinator_module
 from custom_components.e3dc_rscp.const import CONF_RSCPKEY, DOMAIN
 from custom_components.e3dc_rscp.coordinator import E3DCCoordinator
 
@@ -32,10 +34,14 @@ def config_entry(hass) -> MockConfigEntry:
 
 
 @pytest.fixture
-def coordinator(hass, config_entry) -> E3DCCoordinator:
+def coordinator(hass, config_entry, monkeypatch) -> E3DCCoordinator:
     """Return a coordinator with a mocked proxy object."""
-    coord = E3DCCoordinator(hass, config_entry)
-    coord.config_entry = config_entry
-    coord.proxy = MagicMock()
+    proxy = MagicMock()
+    monkeypatch.setattr(coordinator_module, "E3DCProxy", lambda *args, **kwargs: proxy)
+    token = config_entries.current_entry.set(config_entry)
+    try:
+        coord = coordinator_module.E3DCCoordinator(hass, config_entry)
+    finally:
+        config_entries.current_entry.reset(token)
     coord.data = coord._mydata
     return coord
