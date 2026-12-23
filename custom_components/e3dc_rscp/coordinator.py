@@ -1,7 +1,9 @@
 """Coordinator for E3DC integration."""
 
 from datetime import timedelta, datetime
+from functools import partial
 import logging
+import math
 from time import time
 from typing import Any, Final, TypedDict, cast
 import pytz
@@ -14,7 +16,7 @@ from homeassistant.core import HomeAssistant, callback, Event
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util.dt import start_of_local_day
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.components.sensor import SensorStateClass
@@ -51,11 +53,84 @@ from .db_history import (
     next_month_start,
     next_year_start,
 )
-from .e3dc_proxy import E3DCProxy
+from .e3dc_proxy import E3DCFeatureUnsupportedError, E3DCProxy
 from .battery_manager import E3DCBatteryManager, E3DCBattery, E3DCBatteryPack
 
 _LOGGER = logging.getLogger(__name__)
 _STAT_REFRESH_INTERVAL = 60
+_SLOW_REFRESH_INTERVAL = 300
+_CAPABILITY_RETRY_BASE_INTERVAL = 60
+_MAX_CAPABILITY_RETRIES = 3
+_MAX_CAPABILITY_RETRY_INTERVAL = 900
+UPDATE_STATUS_MAP: Final[dict[int, str]] = {
+    0: "idle",
+    1: "checking",
+    2: "updating-modules",
+    3: "updating-hardware",
+}
+UPDATE_STATUS_OPTIONS: Final[tuple[str, ...]] = tuple(UPDATE_STATUS_MAP.values())
+
+
+def _map_update_status(value: Any) -> str | None:
+    """Map raw E3DC update status values to enum state keys."""
+    if isinstance(value, bool):
+        return None
+    try:
+        code = int(value)
+    except (TypeError, ValueError):
+        return None
+    return UPDATE_STATUS_MAP.get(code)
+
+
+def _parse_fs_usage_percent(value: Any) -> int | float | None:
+    """Parse the filesystem usage value returned as text like ``"36%"``."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        if text.endswith("%"):
+            text = text[:-1].strip()
+        if not text:
+            return None
+        try:
+            number = float(text)
+        except ValueError:
+            return None
+    else:
+        return None
+    if not math.isfinite(number):
+        return None
+    return int(number) if number.is_integer() else number
+
+
+def _capability_value_valid(value: Any) -> bool:
+    """Return True if a capability probe returned a usable value.
+
+    Unsupported RSCP tags may return placeholder values such as subnormal
+    floats (e.g. ``2.8e-43``) instead of an error. Treat those as unsupported.
+    """
+    if value is None:
+        return False
+    if isinstance(value, bool):
+        return True
+    if isinstance(value, (int, float)):
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return False
+        if not math.isfinite(number):
+            return False
+        if number != 0.0 and abs(number) < 1e-6:
+            return False
+        return True
+    if isinstance(value, dict):
+        return any(_capability_value_valid(item) for item in value.values())
+    if isinstance(value, str):
+        return bool(value.strip())
+    return True
+
 
 # Maps the system status flags as delivered by get_system_status() onto our
 # coordinator data keys. All of them are booleans describing the current state of
@@ -123,6 +198,14 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._pvi_temperature_count: int = 0
         self._isFarmController: bool = config_entry.data.get("farmcontroller", False)
         self._hub_device_id: str | None = None
+        self._capabilities: dict[str, bool | None] = {}
+        self._pending_capability_probes: dict[str, Any] = {}
+        self._capability_retry_counts: dict[str, int] = {}
+        self._capability_retry_ready_at: float = 0
+        self._capability_retry_attempts: int = 0
+        self._network_info: dict[str, Any] | None = None
+        self._next_slow_update: float = 0
+        self._warned_loaders: set[str] = set()
 
         # Initialize battery manager
         self.battery_manager = E3DCBatteryManager(
@@ -203,6 +286,169 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
         await self._load_timezone_settings()
+        await self._async_detect_capabilities()
+        await self._load_static_system_info()
+
+    def _log_loader_error(self, key: str, message: str, ex: Exception) -> None:
+        """Log a polling failure once as warning, afterwards as debug."""
+        if key not in self._warned_loaders:
+            self._warned_loaders.add(key)
+            _LOGGER.warning("%s: %s", message, ex)
+        else:
+            _LOGGER.debug("%s: %s", message, ex)
+
+    async def _probe_capability(
+        self,
+        name: str,
+        func: Any,
+        validator: Any = _capability_value_valid,
+    ) -> bool | None:
+        """Run one single-attempt capability probe.
+
+        Returns False only when the device explicitly reports the tag as
+        unsupported. Transient/ambiguous errors return None and are retried a
+        bounded number of times later.
+        """
+        try:
+            result = await self.hass.async_add_executor_job(func)
+        except E3DCFeatureUnsupportedError as ex:
+            _LOGGER.debug("Capability '%s' not supported: %s", name, ex)
+            return False
+        except HomeAssistantError as ex:
+            _LOGGER.debug("Capability probe '%s' failed transiently: %s", name, ex)
+            return None
+        except Exception as ex:  # noqa: BLE001 - never fail setup on a probe
+            _LOGGER.debug("Capability probe '%s' failed: %s", name, ex)
+            return None
+        return validator(result)
+
+    async def _async_detect_capabilities(self) -> None:
+        """Detect which optional RSCP features the device supports.
+
+        Runs once at connect time. Each probe is one request; unsupported tags
+        are cached as False, transient failures as None with bounded retries.
+        """
+        self._capabilities = {}
+        self._pending_capability_probes = {}
+        self._capability_retry_counts = {}
+        self._capability_retry_attempts = 0
+        self._network_info = None
+        self._capability_retry_ready_at = time() + _CAPABILITY_RETRY_BASE_INTERVAL
+
+        def _network_info() -> Any:
+            result = self.proxy.get_network_info(retries=0)
+            self._network_info = result
+            return result
+
+        probes: list[tuple[str, Any]] = [
+            ("sys_fs_usage", partial(self.proxy.get_fs_usage, retries=0)),
+            ("sys_network", _network_info),
+            (
+                "sys_server",
+                partial(self.proxy.get_server_online_status, retries=0),
+            ),
+            ("sys_update", partial(self.proxy.get_update_status, retries=0)),
+        ]
+
+        for name, func in probes:
+            result = await self._probe_capability(name, func)
+            self._capabilities[name] = result
+            if result is None:
+                self._pending_capability_probes[name] = func
+
+        _LOGGER.debug("Detected capabilities: %s", self._capabilities)
+
+    async def _async_retry_unknown_capabilities(self) -> None:
+        """Retry transient probe failures a bounded number of times."""
+        if (
+            not self._pending_capability_probes
+            or time() < self._capability_retry_ready_at
+        ):
+            return
+
+        for name, func in list(self._pending_capability_probes.items()):
+            result = await self._probe_capability(name, func)
+            if result is None:
+                count = self._capability_retry_counts.get(name, 0) + 1
+                self._capability_retry_counts[name] = count
+                if count >= _MAX_CAPABILITY_RETRIES:
+                    self._pending_capability_probes.pop(name, None)
+                    _LOGGER.debug(
+                        "Capability '%s' still unavailable after %s retries; "
+                        "giving up until the integration is reloaded",
+                        name,
+                        count,
+                    )
+                else:
+                    _LOGGER.debug(
+                        "Capability '%s' still unavailable transiently, retrying later",
+                        name,
+                    )
+                continue
+            self._capabilities[name] = result
+            self._pending_capability_probes.pop(name, None)
+            if result is True:
+                _LOGGER.info(
+                    "Capability '%s' became available after startup; reload the "
+                    "integration to create its entities",
+                    name,
+                )
+
+        if self._pending_capability_probes:
+            self._capability_retry_attempts += 1
+            delay = min(
+                _CAPABILITY_RETRY_BASE_INTERVAL
+                * (2 ** (self._capability_retry_attempts - 1)),
+                _MAX_CAPABILITY_RETRY_INTERVAL,
+            )
+            self._capability_retry_ready_at = time() + delay
+
+    def has_capability(self, name: str) -> bool:
+        """Return True if the device supports the given optional feature."""
+        return self._capabilities.get(name) is True
+
+    @property
+    def capabilities(self) -> dict[str, bool | None]:
+        """Return the detected capability flags."""
+        return self._capabilities
+
+    def _enabled_entity_unique_ids(self) -> set[str]:
+        """Return unique IDs of enabled entities for this config entry."""
+        ent_reg = er.async_get(self.hass)
+        return {
+            entry.unique_id
+            for entry in er.async_entries_for_config_entry(
+                ent_reg, self.config_entry.entry_id
+            )
+            if entry.platform == DOMAIN and entry.disabled_by is None
+        }
+
+    def _has_enabled_hub_entities(self, keys: Any) -> bool:
+        """Return True if any hub entity key has an enabled registry entry."""
+        enabled = self._enabled_entity_unique_ids()
+        return any(f"{self.uid}_{key}" in enabled for key in keys)
+
+    def _has_enabled_unique_ids(self, unique_ids: Any) -> bool:
+        """Return True if any of the given unique IDs is enabled."""
+        enabled = self._enabled_entity_unique_ids()
+        return any(unique_id in enabled for unique_id in unique_ids)
+
+    async def _load_static_system_info(self) -> None:
+        """Load static network information once at connect time."""
+        if not self.has_capability("sys_network"):
+            return
+        network_data = self._network_info
+        if network_data is None:
+            try:
+                network_data = await self.hass.async_add_executor_job(
+                    self.proxy.get_network_info
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error(
+                    "sys_network", "Failed to load static network info", ex
+                )
+                return
+        self._mydata["sys-ip-address"] = network_data.get("ip_address")
 
     async def async_identify_farm(self, hass: HomeAssistant) -> None:
         """Identify if device is part of a farm and initiate farm controller configuration if so."""
@@ -506,6 +752,15 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.debug("Polling battery data")
             await self.battery_manager.async_load_and_process_battery_data()
 
+        await self._async_retry_unknown_capabilities()
+
+        if time() >= self._next_slow_update:
+            _LOGGER.debug("Polling system info extended data")
+            await self._load_and_process_system_info_extended(
+                include_server=True, include_slow=True
+            )
+            self._next_slow_update = time() + _SLOW_REFRESH_INTERVAL
+
         # Only poll power statstics once per minute. E3DC updates it only once per 15
         # minutes anyway, this should be a good compromise to get the metrics shortly
         # before the end of the day.
@@ -692,6 +947,59 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         for key, value in request_data.items():
             self._mydata[key] = value
+
+    async def _load_and_process_system_info_extended(
+        self, include_server: bool = True, include_slow: bool = False
+    ) -> None:
+        """Load server status, and filesystem/update info on slow refresh."""
+        if (
+            include_server
+            and self.has_capability("sys_server")
+            and self._has_enabled_hub_entities(
+                ("sys-server-online", "sys-system-rebooting")
+            )
+        ):
+            try:
+                server_data = await self.hass.async_add_executor_job(
+                    self.proxy.get_server_online_status
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error("sys_server", "Failed to load server status", ex)
+            else:
+                self._mydata["sys-server-online"] = server_data.get("server_online")
+                self._mydata["sys-system-rebooting"] = server_data.get(
+                    "system_rebooting"
+                )
+
+        if not include_slow:
+            return
+        if self.has_capability("sys_fs_usage") and self._has_enabled_hub_entities(
+            ("sys-fs-use-percent", "sys-fs-size")
+        ):
+            try:
+                fs_data = await self.hass.async_add_executor_job(
+                    self.proxy.get_fs_usage
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error(
+                    "sys_fs_usage", "Failed to load filesystem usage", ex
+                )
+            else:
+                self._mydata["sys-fs-size"] = fs_data.get("fs_size")
+                self._mydata["sys-fs-use-percent"] = _parse_fs_usage_percent(
+                    fs_data.get("fs_use_percent")
+                )
+        if self.has_capability("sys_update") and self._has_enabled_hub_entities(
+            ("sys-update-status",)
+        ):
+            try:
+                update_status = await self.hass.async_add_executor_job(
+                    self.proxy.get_update_status
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error("sys_update", "Failed to load update status", ex)
+            else:
+                self._mydata["sys-update-status"] = _map_update_status(update_status)
 
     async def _load_and_process_emergency_power_status(self) -> None:
         """Load and process detailed EMS emergency power status."""

@@ -36,7 +36,7 @@ from .const import (
     BATTERY_PACK_CALCULATED_SENSORS,
     DOMAIN,
 )
-from .coordinator import E3DCCoordinator
+from .coordinator import E3DCCoordinator, UPDATE_STATUS_OPTIONS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -110,6 +110,23 @@ def _db_span_sensors(prefix: str) -> tuple[E3DCSensorEntityDescription, ...]:
             enabled_default=False,
         ),
     )
+
+
+# Maps optional capabilities to the sensor keys they gate. Sensors are only
+# created when the device actually reports the corresponding feature.
+_CAPABILITY_SENSOR_KEYS: dict[str, tuple[str, ...]] = {
+    "sys_fs_usage": ("sys-fs-use-percent", "sys-fs-size"),
+    "sys_network": ("sys-ip-address",),
+    "sys_update": ("sys-update-status",),
+}
+
+
+def _capability_allows(coordinator: E3DCCoordinator, key: str) -> bool:
+    """Return True if the sensor key's capability (if any) is supported."""
+    for capability, keys in _CAPABILITY_SENSOR_KEYS.items():
+        if key in keys:
+            return coordinator.has_capability(capability)
+    return True
 
 
 SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
@@ -518,6 +535,39 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         native_unit_of_measurement="W",
         entity_registry_enabled_default=True,
+    ),
+    # ── System info extended sensors ─────────────────────────────────
+    E3DCSensorEntityDescription(
+        key="sys-fs-use-percent",
+        translation_key="sys-fs-use-percent",
+        icon="mdi:harddisk",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        native_unit_of_measurement=UnitOfRatio.PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+    ),
+    E3DCSensorEntityDescription(
+        key="sys-fs-size",
+        translation_key="sys-fs-size",
+        icon="mdi:harddisk",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    E3DCSensorEntityDescription(
+        key="sys-ip-address",
+        translation_key="sys-ip-address",
+        icon="mdi:ip-network",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    E3DCSensorEntityDescription(
+        key="sys-update-status",
+        translation_key="sys-update-status",
+        entity_registry_enabled_default=False,
+        icon="mdi:update",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        device_class=SensorDeviceClass.ENUM,
+        options=list(UPDATE_STATUS_OPTIONS),
     ),
 )
 
@@ -965,6 +1015,9 @@ async def async_setup_entry(
     additional_production_available = coordinator.additional_production_available
     entities: list[E3DCSensor] = []
     for description in SENSOR_DESCRIPTIONS:
+        # Only create sensors for optional features the device supports.
+        if not _capability_allows(coordinator, description.key):
+            continue
         # Enable the aggregated additional-production sensor only when an
         # external source is present (see issue #43). Keep it disabled by
         # default otherwise so installs without an extra inverter stay clean.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import copy
 import logging
 import re
 from traceback import format_exception
@@ -21,6 +22,10 @@ from .e3dc_proxy import E3DCProxy
 _LOGGER = logging.getLogger(__name__)
 
 _redact_regex = re.compile("(system-mac|macAddress|serial)", re.IGNORECASE)
+_network_redact_regex = re.compile(
+    r"(ip[-_]?address|subnet[-_]?mask|gateway|dns|dhcp[-_]?status|^host$)",
+    re.IGNORECASE,
+)
 
 
 async def async_get_config_entry_diagnostics(
@@ -46,8 +51,9 @@ class _DiagnosticsDumper:
         self.result: dict[str, Any] = {}
 
     def create_dump(self) -> None:
-        """Create the dump data and redact pricate data, central call-in point."""
+        """Create the dump data and redact private data, central call-in point."""
         self._collect_data()
+        self.result = copy.deepcopy(self.result)
         self._redact_private_information(self.result)
 
     def get_dump(self) -> dict[str, Any]:
@@ -130,10 +136,9 @@ class _DiagnosticsDumper:
             for key, value in (
                 data.items() if isinstance(data, dict) else enumerate(data)
             ):
-                if (
-                    isinstance(value, str)
-                    and isinstance(key, str)
-                    and _redact_regex.search(key) is not None
-                ):
-                    data[key] = f"{value[:3]}<redacted>"
+                if isinstance(value, str) and isinstance(key, str):
+                    if _network_redact_regex.search(key) is not None:
+                        data[key] = "<redacted>"
+                    elif _redact_regex.search(key) is not None:
+                        data[key] = f"{value[:3]}<redacted>"
                 self._redact_private_information(value)

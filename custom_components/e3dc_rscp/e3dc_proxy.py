@@ -10,8 +10,8 @@ from threading import Lock
 
 from e3dc import E3DC, SendError, NotAvailableError, RSCPKeyError, AuthenticationError
 from e3dc._rscpLib import rscpFindTag, rscpFindTagIndex
-from e3dc._rscpTags import RscpTag, RscpType, PowermeterType
-from e3dc._e3dc_rscp_local import DEFAULT_PORT as RSCP_PORT
+from e3dc._rscpTags import RscpTag, RscpType, PowermeterType, RscpError
+from e3dc._e3dc_rscp_local import DEFAULT_PORT as RSCP_PORT, CommunicationError
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME, CONF_PORT
@@ -23,6 +23,35 @@ from .const import CONF_RSCPKEY
 _LOGGER = logging.getLogger(__name__)
 
 FARM_PARAM_SERIALNO = "FARM_PARAM_SERIALNO"
+
+# RSCP errors that prove the device does not implement a tag. Any other error
+# (timeouts, connection failures, ALREADY_IN_USE, ...) is transient/ambiguous.
+_UNSUPPORTED_RSCP_ERRORS = frozenset(
+    {
+        RscpError.RSCP_ERR_NOT_AVAILABLE.name,
+        RscpError.RSCP_ERR_UNKNOWN_TAG.name,
+        RscpError.RSCP_ERR_NOT_HANDLED.name,
+    }
+)
+
+
+class E3DCFeatureUnsupportedError(HomeAssistantError):
+    """Raised when the E3DC explicitly reports a tag as unsupported."""
+
+
+def _is_unsupported_exception(ex: Exception) -> bool:
+    """Return True when the exception chain carries an unsupported-tag error."""
+    seen: set[int] = set()
+    current: BaseException | None = ex
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, NotAvailableError):
+            return True
+        if isinstance(current, CommunicationError) and current.args:
+            if str(current.args[0]) in _UNSUPPORTED_RSCP_ERRORS:
+                return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 class ThreadSafeE3DC(E3DC):
@@ -48,11 +77,14 @@ def e3dc_call(func) -> Callable[..., Any]:
         try:
             return func(*args, **kwargs)
         except NotAvailableError as ex:
-            _LOGGER.debug("E3DC is unavailable: %s", ex, exc_info=True)
-            raise HomeAssistantError(
-                "Communication Failure: E3DC not available"
-            ) from ex
+            _LOGGER.debug("E3DC tag is not available: %s", ex, exc_info=True)
+            raise E3DCFeatureUnsupportedError("Feature not supported by E3DC") from ex
         except SendError as ex:
+            if _is_unsupported_exception(ex):
+                _LOGGER.debug("E3DC tag is not supported: %s", ex, exc_info=True)
+                raise E3DCFeatureUnsupportedError(
+                    "Feature not supported by E3DC"
+                ) from ex
             _LOGGER.debug("Communication error with E3DC: %s", ex, exc_info=True)
             raise HomeAssistantError(
                 "Communication Failure: Failed to send data"
@@ -320,6 +352,57 @@ class E3DCProxy:
             )
 
         return outObj
+
+    @e3dc_call
+    def get_fs_usage(self, retries: int = 3) -> dict[str, Any]:
+        """Get filesystem usage information."""
+        req = self.e3dc.sendRequest(
+            (RscpTag.INFO_REQ_GET_FS_USAGE, RscpType.NoneType, None),
+            retries=retries,
+            keepAlive=True,
+        )
+        return {
+            "fs_size": rscpFindTagIndex(req, RscpTag.INFO_FS_SIZE),
+            "fs_used": rscpFindTagIndex(req, RscpTag.INFO_FS_USED),
+            "fs_available": rscpFindTagIndex(req, RscpTag.INFO_FS_AVAILABLE),
+            "fs_use_percent": rscpFindTagIndex(req, RscpTag.INFO_FS_USE_PERCENT),
+            "inodes": rscpFindTagIndex(req, RscpTag.INFO_INODES),
+            "inodes_used": rscpFindTagIndex(req, RscpTag.INFO_INODES_USED),
+            "inodes_available": rscpFindTagIndex(req, RscpTag.INFO_INODES_AVAILABLE),
+            "inodes_use_percent": rscpFindTagIndex(
+                req, RscpTag.INFO_INODES_USE_PERCENT
+            ),
+        }
+
+    @e3dc_call
+    def get_server_online_status(self, retries: int = 3) -> dict[str, Any]:
+        """Get server online and system rebooting status."""
+        online = self.e3dc.sendRequestTag(
+            RscpTag.SRV_REQ_IS_ONLINE, retries=retries, keepAlive=True
+        )
+        rebooting = self.e3dc.sendRequestTag(
+            RscpTag.SYS_REQ_IS_SYSTEM_REBOOTING, retries=retries, keepAlive=True
+        )
+        return {
+            "server_online": online,
+            "system_rebooting": rebooting,
+        }
+
+    @e3dc_call
+    def get_update_status(self, retries: int = 3) -> Any:
+        """Get firmware update status."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.UM_REQ_UPDATE_STATUS, retries=retries, keepAlive=True
+        )
+
+    @e3dc_call
+    def get_network_info(self, retries: int = 3) -> dict[str, Any]:
+        """Get the device IP address used for the network info sensor."""
+        return {
+            "ip_address": self.e3dc.sendRequestTag(
+                RscpTag.INFO_REQ_IP_ADDRESS, retries=retries, keepAlive=True
+            )
+        }
 
     @e3dc_call
     def get_batteries(self) -> list[dict[str, Any]]:
