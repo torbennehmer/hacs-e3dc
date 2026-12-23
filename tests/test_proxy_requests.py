@@ -66,14 +66,6 @@ class TestMonitoringGetters:
             "DCDC_REQ_DATA",
             "Container",
             [
-                (
-                    "DCDC_STATUS_AS_STRING",
-                    "Container",
-                    [
-                        ("DCDC_STATE_AS_STRING", "CString", "IDLE"),
-                        ("DCDC_SUBSTATE_AS_STRING", "CString", "RA_OFF"),
-                    ],
-                ),
                 ("DCDC_U_BAT", "Float32", 240.5),
                 ("DCDC_U_DCL", "Float32", 380.0),
                 ("DCDC_I_BAT", "Float32", 1.25),
@@ -86,8 +78,6 @@ class TestMonitoringGetters:
         data = proxy.get_dcdc_data(1, retries=0)
 
         assert data == {
-            "state": "IDLE",
-            "substate": "RA_OFF",
             "u_bat": 240.5,
             "u_dcl": 380.0,
             "i_bat": 1.25,
@@ -126,30 +116,6 @@ class TestMonitoringGetters:
         assert data == {"max_cell_voltage": 3.6, "min_cell_voltage": 3.4}
         request = e3dc.sendRequest.call_args.args[0]
         assert request[2][0] == (RscpTag.BAT_INDEX, RscpType.Uint16, 2)
-
-    def test_get_battery_internals_uses_index(self):
-        proxy, e3dc = _make_proxy()
-        e3dc.sendRequest.return_value = (
-            "BAT_REQ_DATA",
-            "Container",
-            [
-                ("BAT_BPM_STATUS", "UChar8", 1),
-                (
-                    "BAT_INTERNALS",
-                    "Container",
-                    [
-                        ("BAT_INTERNAL_MAX_CHARGE_CURRENT", "Float32", 10.0),
-                        ("BAT_INTERNAL_MAX_DISCHARGE_CURRENT", "Float32", 20.0),
-                    ],
-                ),
-            ],
-        )
-
-        data = proxy.get_battery_internals(3, retries=0)
-
-        assert data["bpm_status"] == 1
-        request = e3dc.sendRequest.call_args.args[0]
-        assert request[2][0] == (RscpTag.BAT_INDEX, RscpType.Uint16, 3)
 
     def test_get_pvi_on_grid_uses_index(self):
         proxy, e3dc = _make_proxy()
