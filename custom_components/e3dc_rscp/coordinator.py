@@ -62,6 +62,24 @@ _SLOW_REFRESH_INTERVAL = 300
 _CAPABILITY_RETRY_BASE_INTERVAL = 60
 _MAX_CAPABILITY_RETRIES = 3
 _MAX_CAPABILITY_RETRY_INTERVAL = 900
+UPDATE_STATUS_MAP: Final[dict[int, str]] = {
+    0: "idle",
+    1: "checking",
+    2: "updating-modules",
+    3: "updating-hardware",
+}
+UPDATE_STATUS_OPTIONS: Final[tuple[str, ...]] = tuple(UPDATE_STATUS_MAP.values())
+
+
+def _map_update_status(value: Any) -> str | None:
+    """Map raw E3DC update status values to enum state keys."""
+    if isinstance(value, bool):
+        return None
+    try:
+        code = int(value)
+    except (TypeError, ValueError):
+        return None
+    return UPDATE_STATUS_MAP.get(code)
 
 
 def _parse_fs_usage_percent(value: Any) -> int | float | None:
@@ -981,7 +999,7 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             except HomeAssistantError as ex:
                 self._log_loader_error("sys_update", "Failed to load update status", ex)
             else:
-                self._mydata["sys-update-status"] = update_status
+                self._mydata["sys-update-status"] = _map_update_status(update_status)
 
     async def _load_and_process_emergency_power_status(self) -> None:
         """Load and process detailed EMS emergency power status."""

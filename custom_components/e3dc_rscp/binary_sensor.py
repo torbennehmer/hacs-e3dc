@@ -265,7 +265,6 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
         key="sys-system-rebooting",
         translation_key="sys-system-rebooting",
         entity_registry_enabled_default=False,
-        device_class=BinarySensorDeviceClass.RUNNING,
         on_icon="mdi:restart-alert",
         off_icon="mdi:restart",
         entity_category=EntityCategory.DIAGNOSTIC,

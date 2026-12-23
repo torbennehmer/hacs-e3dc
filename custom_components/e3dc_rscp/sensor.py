@@ -36,7 +36,7 @@ from .const import (
     BATTERY_PACK_CALCULATED_SENSORS,
     DOMAIN,
 )
-from .coordinator import E3DCCoordinator
+from .coordinator import E3DCCoordinator, UPDATE_STATUS_OPTIONS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -566,6 +566,8 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
         entity_registry_enabled_default=False,
         icon="mdi:update",
         entity_category=EntityCategory.DIAGNOSTIC,
+        device_class=SensorDeviceClass.ENUM,
+        options=list(UPDATE_STATUS_OPTIONS),
     ),
 )
 
