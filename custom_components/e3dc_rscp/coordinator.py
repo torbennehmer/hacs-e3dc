@@ -135,7 +135,8 @@ def _capability_value_valid(value: Any) -> bool:
     if isinstance(value, dict):
         return any(_capability_value_valid(item) for item in value.values())
     if isinstance(value, str):
-        return bool(value.strip())
+        text = value.strip()
+        return bool(text) and not text.startswith("RSCP_ERR_")
     return True
 
 
@@ -339,6 +340,32 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return None
         return validator(result)
 
+    async def _discover_with_retries(
+        self, name: str, func: Any, attempts: int = _MAX_CAPABILITY_RETRIES
+    ) -> Any | None:
+        """Run an index discovery call with bounded retries and a warning."""
+        last_error: Exception | None = None
+        for attempt in range(attempts):
+            try:
+                return await self.hass.async_add_executor_job(func)
+            except Exception as ex:  # noqa: BLE001 - discovery must not fail setup
+                last_error = ex
+                _LOGGER.debug(
+                    "%s discovery failed (attempt %s/%s): %s",
+                    name,
+                    attempt + 1,
+                    attempts,
+                    ex,
+                )
+        _LOGGER.warning(
+            "%s discovery failed after %s attempts; falling back to index 0. "
+            "Reload the integration if additional devices are present: %s",
+            name,
+            attempts,
+            last_error,
+        )
+        return None
+
     async def _async_detect_capabilities(self) -> None:
         """Detect which optional RSCP features the device supports.
 
@@ -379,24 +406,19 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         battery_indices: list[int] = []
         if self.create_battery_devices:
             battery_indices = [0]
-            try:
-                batteries = await self.hass.async_add_executor_job(
-                    self.proxy.get_batteries
+            batteries = await self._discover_with_retries(
+                "Battery pack index", self.proxy.get_batteries
+            )
+            if isinstance(batteries, list):
+                discovered = sorted(
+                    {
+                        int(entry["index"])
+                        for entry in batteries
+                        if isinstance(entry, dict) and "index" in entry
+                    }
                 )
-                if isinstance(batteries, list):
-                    discovered = sorted(
-                        {
-                            int(entry["index"])
-                            for entry in batteries
-                            if isinstance(entry, dict) and "index" in entry
-                        }
-                    )
-                    if discovered:
-                        battery_indices = discovered
-            except Exception as ex:  # noqa: BLE001 - discovery must not fail setup
-                _LOGGER.debug(
-                    "Failed to discover battery indices, using index 0: %s", ex
-                )
+                if discovered:
+                    battery_indices = discovered
         self._battery_indices = battery_indices
         for idx in battery_indices:
             probes.append(
@@ -418,18 +440,16 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # Discover DCDC controller count (fall back to index 0).
         dcdc_indices = [0]
-        try:
-            dcdc_count = await self.hass.async_add_executor_job(
-                partial(self.proxy.get_dcdc_count, retries=0)
-            )
-            if (
-                isinstance(dcdc_count, int)
-                and not isinstance(dcdc_count, bool)
-                and dcdc_count > 0
-            ):
-                dcdc_indices = list(range(dcdc_count))
-        except Exception as ex:  # noqa: BLE001 - fallback to single DCDC index
-            _LOGGER.debug("DCDC count unavailable, using index 0: %s", ex)
+        dcdc_count = await self._discover_with_retries(
+            "DCDC controller count",
+            partial(self.proxy.get_dcdc_count, retries=0),
+        )
+        if (
+            isinstance(dcdc_count, int)
+            and not isinstance(dcdc_count, bool)
+            and dcdc_count > 0
+        ):
+            dcdc_indices = list(range(dcdc_count))
         self._dcdc_indices = dcdc_indices
         for idx in dcdc_indices:
             probes.append(

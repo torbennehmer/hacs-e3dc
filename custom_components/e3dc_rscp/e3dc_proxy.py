@@ -130,6 +130,13 @@ def e3dc_call(func) -> Callable[..., Any]:
     return wrapper_handle_e3dc_ex
 
 
+def _sanitize_rscp_value(value: Any) -> Any:
+    """Return None for RSCP error strings returned inside response containers."""
+    if isinstance(value, str) and value.strip().startswith("RSCP_ERR_"):
+        return None
+    return value
+
+
 class E3DCProxy:
     """Proxies requests to pye3dc, takes care of error and async handling."""
 
@@ -439,16 +446,30 @@ class E3DCProxy:
         result: dict[str, Any] = {}
         status_str = rscpFindTag(req, RscpTag.DCDC_STATUS_AS_STRING)
         if status_str is not None:
-            result["state"] = rscpFindTagIndex(status_str, RscpTag.DCDC_STATE_AS_STRING)
-            result["substate"] = rscpFindTagIndex(
-                status_str, RscpTag.DCDC_SUBSTATE_AS_STRING
+            result["state"] = _sanitize_rscp_value(
+                rscpFindTagIndex(status_str, RscpTag.DCDC_STATE_AS_STRING)
             )
-        result["u_bat"] = rscpFindTagIndex(req, RscpTag.DCDC_U_BAT)
-        result["u_dcl"] = rscpFindTagIndex(req, RscpTag.DCDC_U_DCL)
-        result["i_bat"] = rscpFindTagIndex(req, RscpTag.DCDC_I_BAT)
-        result["i_dcl"] = rscpFindTagIndex(req, RscpTag.DCDC_I_DCL)
-        result["p_bat"] = rscpFindTagIndex(req, RscpTag.DCDC_P_BAT)
-        result["p_dcl"] = rscpFindTagIndex(req, RscpTag.DCDC_P_DCL)
+            result["substate"] = _sanitize_rscp_value(
+                rscpFindTagIndex(status_str, RscpTag.DCDC_SUBSTATE_AS_STRING)
+            )
+        result["u_bat"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_U_BAT)
+        )
+        result["u_dcl"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_U_DCL)
+        )
+        result["i_bat"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_I_BAT)
+        )
+        result["i_dcl"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_I_DCL)
+        )
+        result["p_bat"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_P_BAT)
+        )
+        result["p_dcl"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_P_DCL)
+        )
         return result
 
     @e3dc_call
@@ -470,8 +491,12 @@ class E3DCProxy:
             keepAlive=True,
         )
         return {
-            "max_cell_voltage": rscpFindTagIndex(req, RscpTag.BAT_MAX_DCB_CELL_VOLTAGE),
-            "min_cell_voltage": rscpFindTagIndex(req, RscpTag.BAT_MIN_DCB_CELL_VOLTAGE),
+            "max_cell_voltage": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.BAT_MAX_DCB_CELL_VOLTAGE)
+            ),
+            "min_cell_voltage": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.BAT_MIN_DCB_CELL_VOLTAGE)
+            ),
         }
 
     @e3dc_call
@@ -493,17 +518,23 @@ class E3DCProxy:
             keepAlive=True,
         )
         result: dict[str, Any] = {
-            "bpm_status": rscpFindTagIndex(req, RscpTag.BAT_BPM_STATUS),
+            "bpm_status": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.BAT_BPM_STATUS)
+            ),
         }
         internals = rscpFindTag(req, RscpTag.BAT_INTERNALS)
         if internals is not None:
-            result["internal_max_charge_current"] = rscpFindTagIndex(
-                internals,
-                RscpTag.BAT_INTERNAL_MAX_CHARGE_CURRENT,
+            result["internal_max_charge_current"] = _sanitize_rscp_value(
+                rscpFindTagIndex(
+                    internals,
+                    RscpTag.BAT_INTERNAL_MAX_CHARGE_CURRENT,
+                )
             )
-            result["internal_max_discharge_current"] = rscpFindTagIndex(
-                internals,
-                RscpTag.BAT_INTERNAL_MAX_DISCHARGE_CURRENT,
+            result["internal_max_discharge_current"] = _sanitize_rscp_value(
+                rscpFindTagIndex(
+                    internals,
+                    RscpTag.BAT_INTERNAL_MAX_DISCHARGE_CURRENT,
+                )
             )
         return result
 

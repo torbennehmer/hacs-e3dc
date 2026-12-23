@@ -29,6 +29,8 @@ from custom_components.e3dc_rscp.e3dc_proxy import E3DCFeatureUnsupportedError
         ("", False),
         ("   ", False),
         ("IDLE", True),
+        ("RSCP_ERR_NOT_HANDLED", False),
+        ("RSCP_ERR_UNKNOWN_TAG", False),
         ({}, False),
         ({"a": 1}, True),
         ({"a": 2.8e-43}, False),
@@ -60,13 +62,15 @@ async def test_supported_probes_are_cached(coordinator):
 
     await coordinator._async_detect_capabilities()
 
-    assert coordinator.capabilities == {
-        "sys_fs_usage": True,
-        "sys_network": True,
-        "sys_server": True,
-        "sys_update": True,
-        "emergency_power_reserve": True,
-    }
+    for capability in (
+        "sys_fs_usage",
+        "sys_network",
+        "sys_server",
+        "sys_update",
+        "emergency_power_reserve",
+        "dcdc:0",
+    ):
+        assert coordinator.capabilities[capability] is True
     assert coordinator.has_capability("sys_network") is True
 
 
@@ -361,3 +365,147 @@ async def test_dcdc_and_battery_skip_disabled_entities(coordinator, hass):
     coordinator.proxy.get_dcdc_data.assert_not_called()
     coordinator.proxy.get_battery_cell_voltage_range.assert_not_called()
     coordinator.proxy.get_battery_internals.assert_not_called()
+
+
+def _make_proxy():
+    from unittest.mock import MagicMock
+
+    from custom_components.e3dc_rscp.const import CONF_RSCPKEY
+    from custom_components.e3dc_rscp.e3dc_proxy import E3DCProxy
+
+    proxy = E3DCProxy(
+        MagicMock(),
+        {
+            "host": "127.0.0.1",
+            "username": "user",
+            "password": "password",
+            CONF_RSCPKEY: "key",
+            "port": 5033,
+        },
+    )
+    e3dc = MagicMock()
+    proxy.e3dc = e3dc
+    return proxy, e3dc
+
+
+def test_dcdc_container_error_strings_become_none():
+    """Nested RSCP error strings are sanitized to None in DCDC responses."""
+    proxy, e3dc = _make_proxy()
+    e3dc.sendRequest.return_value = (
+        "DCDC_REQ_DATA",
+        "Container",
+        [
+            (
+                "DCDC_STATUS_AS_STRING",
+                "Container",
+                [
+                    ("DCDC_STATE_AS_STRING", "CString", "IDLE"),
+                    ("DCDC_SUBSTATE_AS_STRING", "CString", "RSCP_ERR_NOT_HANDLED"),
+                ],
+            ),
+            ("DCDC_U_BAT", "Float32", "RSCP_ERR_NOT_HANDLED"),
+            ("DCDC_U_DCL", "Float32", 380.0),
+            ("DCDC_I_BAT", "Float32", "RSCP_ERR_UNKNOWN_TAG"),
+            ("DCDC_I_DCL", "Float32", 0.8),
+            ("DCDC_P_BAT", "Float32", "RSCP_ERR_NOT_HANDLED"),
+            ("DCDC_P_DCL", "Float32", 304.0),
+        ],
+    )
+
+    data = proxy.get_dcdc_data(0, retries=0)
+
+    assert data["state"] == "IDLE"
+    assert data["substate"] is None
+    assert data["u_bat"] is None
+    assert data["u_dcl"] == 380.0
+    assert data["i_bat"] is None
+    assert data["i_dcl"] == 0.8
+    assert data["p_bat"] is None
+    assert data["p_dcl"] == 304.0
+
+
+def test_battery_container_error_strings_become_none():
+    """Nested RSCP error strings are sanitized in battery responses too."""
+    proxy, e3dc = _make_proxy()
+    e3dc.sendRequest.return_value = (
+        "BAT_REQ_DATA",
+        "Container",
+        [
+            ("BAT_MAX_DCB_CELL_VOLTAGE", "Float32", "RSCP_ERR_NOT_HANDLED"),
+            ("BAT_MIN_DCB_CELL_VOLTAGE", "Float32", 3.4),
+        ],
+    )
+    cells = proxy.get_battery_cell_voltage_range(1, retries=0)
+    assert cells == {"max_cell_voltage": None, "min_cell_voltage": 3.4}
+
+    e3dc.sendRequest.return_value = (
+        "BAT_REQ_DATA",
+        "Container",
+        [
+            ("BAT_BPM_STATUS", "UChar8", "RSCP_ERR_NOT_HANDLED"),
+            (
+                "BAT_INTERNALS",
+                "Container",
+                [
+                    (
+                        "BAT_INTERNAL_MAX_CHARGE_CURRENT",
+                        "Float32",
+                        "RSCP_ERR_UNKNOWN_TAG",
+                    ),
+                    ("BAT_INTERNAL_MAX_DISCHARGE_CURRENT", "Float32", 20.0),
+                ],
+            ),
+        ],
+    )
+    internals = proxy.get_battery_internals(1, retries=0)
+    assert internals["bpm_status"] is None
+    assert internals["internal_max_charge_current"] is None
+    assert internals["internal_max_discharge_current"] == 20.0
+
+
+@pytest.mark.asyncio
+async def test_discovery_retries_and_recovers(coordinator, hass, caplog):
+    """Transient discovery failures are retried before falling back."""
+    _set_battery_devices(coordinator, True)
+    _supported_system_probes(coordinator)
+    proxy = coordinator.proxy
+    proxy.get_batteries.side_effect = [
+        HomeAssistantError("transient"),
+        [{"index": 0}, {"index": 2}],
+    ]
+    proxy.get_dcdc_count.side_effect = [HomeAssistantError("transient"), 2]
+    proxy.get_battery_cell_voltage_range.return_value = {
+        "max_cell_voltage": 3.6,
+        "min_cell_voltage": 3.4,
+    }
+    proxy.get_battery_internals.return_value = {"bpm_status": 1}
+    proxy.get_dcdc_data.return_value = {"state": "IDLE"}
+
+    await coordinator._async_detect_capabilities()
+
+    assert coordinator.battery_indices == [0, 2]
+    assert coordinator.dcdc_indices == [0, 1]
+    assert proxy.get_batteries.call_count == 2
+    assert proxy.get_dcdc_count.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_discovery_failure_warns_after_retries(coordinator, hass, caplog):
+    """Persistent discovery failure falls back to index 0 with a warning."""
+    _set_battery_devices(coordinator, True)
+    _supported_system_probes(coordinator)
+    proxy = coordinator.proxy
+    proxy.get_batteries.side_effect = HomeAssistantError("battery discovery failed")
+    proxy.get_dcdc_count.side_effect = HomeAssistantError("dcdc discovery failed")
+    proxy.get_battery_cell_voltage_range.return_value = {"max_cell_voltage": 3.6}
+    proxy.get_battery_internals.return_value = {"bpm_status": 1}
+    proxy.get_dcdc_data.return_value = {"state": "IDLE"}
+
+    with caplog.at_level("WARNING"):
+        await coordinator._async_detect_capabilities()
+
+    assert coordinator.battery_indices == [0]
+    assert coordinator.dcdc_indices == [0]
+    assert proxy.get_batteries.call_count == 3
+    assert proxy.get_dcdc_count.call_count == 3
+    assert "Reload the integration" in caplog.text
