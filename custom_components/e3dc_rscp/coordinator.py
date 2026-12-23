@@ -408,10 +408,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
                 return
         self._mydata["sys-ip-address"] = network_data.get("ip_address")
-        self._mydata["sys-subnet-mask"] = network_data.get("subnet_mask")
-        self._mydata["sys-gateway"] = network_data.get("gateway")
-        self._mydata["sys-dns"] = network_data.get("dns")
-        self._mydata["sys-dhcp-status"] = network_data.get("dhcp_status")
 
     async def async_identify_farm(self, hass: HomeAssistant) -> None:
         """Identify if device is part of a farm and initiate farm controller configuration if so."""

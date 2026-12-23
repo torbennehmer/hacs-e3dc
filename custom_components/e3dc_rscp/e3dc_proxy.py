@@ -399,34 +399,12 @@ class E3DCProxy:
 
     @e3dc_call
     def get_network_info(self, retries: int = 3) -> dict[str, Any]:
-        """Get network configuration (IP, gateway, DNS, DHCP).
-
-        The IP address is required because it decides whether the network
-        capability (and IP sensor) is supported. Failures of optional tags are
-        returned as None so a single unsupported tag does not hide the IP.
-        """
-        result: dict[str, Any] = {
+        """Get the device IP address used for the network info sensor."""
+        return {
             "ip_address": self.e3dc.sendRequestTag(
                 RscpTag.INFO_REQ_IP_ADDRESS, retries=retries, keepAlive=True
             )
         }
-        optional_tags = (
-            ("subnet_mask", RscpTag.INFO_REQ_SUBNET_MASK),
-            ("gateway", RscpTag.INFO_REQ_GATEWAY),
-            ("dns", RscpTag.INFO_REQ_DNS),
-            ("dhcp_status", RscpTag.INFO_REQ_DHCP_STATUS),
-        )
-        for key, tag in optional_tags:
-            try:
-                result[key] = self.e3dc.sendRequestTag(
-                    tag, retries=retries, keepAlive=True
-                )
-            except ConfigEntryAuthFailed:
-                raise
-            except HomeAssistantError as ex:
-                _LOGGER.debug("Failed to read network tag %s: %s", tag, ex)
-                result[key] = None
-        return result
 
     @e3dc_call
     def get_batteries(self) -> list[dict[str, Any]]:
