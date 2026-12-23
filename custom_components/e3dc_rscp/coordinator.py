@@ -64,6 +64,29 @@ _MAX_CAPABILITY_RETRIES = 3
 _MAX_CAPABILITY_RETRY_INTERVAL = 900
 
 
+def _parse_fs_usage_percent(value: Any) -> int | float | None:
+    """Parse the filesystem usage value returned as text like ``"36%"``."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str):
+        text = value.strip()
+        if text.endswith("%"):
+            text = text[:-1].strip()
+        if not text:
+            return None
+        try:
+            number = float(text)
+        except ValueError:
+            return None
+    else:
+        return None
+    if not math.isfinite(number):
+        return None
+    return int(number) if number.is_integer() else number
+
+
 def _capability_value_valid(value: Any) -> bool:
     """Return True if a capability probe returned a usable value.
 
@@ -945,7 +968,9 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
             else:
                 self._mydata["sys-fs-size"] = fs_data.get("fs_size")
-                self._mydata["sys-fs-use-percent"] = fs_data.get("fs_use_percent")
+                self._mydata["sys-fs-use-percent"] = _parse_fs_usage_percent(
+                    fs_data.get("fs_use_percent")
+                )
         if self.has_capability("sys_update") and self._has_enabled_hub_entities(
             ("sys-update-status",)
         ):
