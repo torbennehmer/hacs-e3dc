@@ -410,10 +410,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         probes.extend(
             [
                 (
-                    "ems_remaining",
-                    partial(self.proxy.get_remaining_battery_power, retries=0),
-                ),
-                (
                     "ems_limits",
                     partial(self.proxy.get_used_charge_discharge_limits, retries=0),
                 ),
@@ -965,9 +961,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 include_power=True, include_energy=slow_due
             )
 
-            _LOGGER.debug("Polling remaining battery power")
-            await self._load_and_process_remaining_battery_power()
-
             _LOGGER.debug("Polling generator state")
             await self._load_and_process_generator_state()
 
@@ -1193,28 +1186,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         for key, value in request_data.items():
             self._mydata[key] = value
-
-    async def _load_and_process_remaining_battery_power(self) -> None:
-        """Load remaining battery charge/discharge power."""
-        if not self.has_capability("ems_remaining") or not (
-            self._has_enabled_hub_entities(
-                ("ems-remaining-charge-power", "ems-remaining-discharge-power")
-            )
-        ):
-            return
-        try:
-            data = await self.hass.async_add_executor_job(
-                self.proxy.get_remaining_battery_power
-            )
-        except HomeAssistantError as ex:
-            self._log_loader_error(
-                "ems_remaining", "Failed to load remaining battery power", ex
-            )
-            return
-        self._mydata["ems-remaining-charge-power"] = data.get("remaining-charge-power")
-        self._mydata["ems-remaining-discharge-power"] = data.get(
-            "remaining-discharge-power"
-        )
 
     async def _load_and_process_ems_limits(self) -> None:
         """Load used charge/discharge limits."""

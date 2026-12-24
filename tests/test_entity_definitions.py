@@ -242,8 +242,6 @@ def test_ems_entities_disabled_and_translated():
     """EMS monitoring entities are disabled by default and translated."""
     sensors = _descriptions_by_key()
     for key in (
-        "ems-remaining-charge-power",
-        "ems-remaining-discharge-power",
         "ems-used-charge-limit",
         "ems-used-discharge-limit",
         "ems-peak-shaving-power",

@@ -410,24 +410,6 @@ class E3DCProxy:
         return outObj
 
     @e3dc_call
-    def get_remaining_battery_power(self, retries: int = 3) -> dict[str, Any]:
-        """Get remaining battery charge and discharge power."""
-        charge = self.e3dc.sendRequestTag(
-            RscpTag.EMS_REQ_REMAINING_BAT_CHARGE_POWER,
-            retries=retries,
-            keepAlive=True,
-        )
-        discharge = self.e3dc.sendRequestTag(
-            RscpTag.EMS_REQ_REMAINING_BAT_DISCHARGE_POWER,
-            retries=retries,
-            keepAlive=True,
-        )
-        return {
-            "remaining-charge-power": charge,
-            "remaining-discharge-power": discharge,
-        }
-
-    @e3dc_call
     def get_generator_state(self, retries: int = 3) -> dict[str, Any]:
         """Get generator state."""
         state = self.e3dc.sendRequestTag(

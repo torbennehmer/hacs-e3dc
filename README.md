@@ -249,14 +249,12 @@ default.
 
 ### EMS Extended
 
-EMS monitoring values are gated per capability. Remaining power and generator
-state poll every 60 seconds; used limits and extended settings every 5 minutes.
+EMS monitoring values are gated per capability. Generator state polls every
+60 seconds; used limits and extended settings every 5 minutes.
 All new EMS entities are diagnostic and disabled by default.
 
 | Entity | Unit | Enabled by default | Description |
 |--------|------|--------------------|-------------|
-| Remaining charge power | W | no | Available battery charge headroom |
-| Remaining discharge power | W | no | Available battery discharge headroom |
 | Used charge limit | W | no | Currently active charge power limit |
 | Used discharge limit | W | no | Currently active discharge power limit |
 | Generator active | — | no | Generator state (binary sensor) |
@@ -264,11 +262,6 @@ All new EMS entities are diagnostic and disabled by default.
 | Maximum fuse power | W | no | Maximum fuse power setting (read-only) |
 | Connected power | W | no | Connected power setting (read-only) |
 | Emergency power delay | s | no | Delay before emergency power activates (read-only) |
-
-`Remaining charge/discharge power` is the still available headroom: E3DC
-calculates it by subtracting the current charging or discharging power from
-the current limit (`EMS_REMAINING_BAT_CHARGE_POWER` /
-`EMS_REMAINING_BAT_DISCHARGE_POWER`, both unsigned in watts).
 
 `Used charge limit` and `Used discharge limit` (`EMS_USED_CHARGE_LIMIT` /
 `EMS_USED_DISCHARGE_LIMIT`, signed watts) are the limits currently applied by
@@ -278,8 +271,7 @@ battery or DC/DC converter limit. The applied limit can therefore be lower
 than the configured value.
 
 E3DC reports the used discharge limit as a negative value (for example
-`-6000 W` when the maximum discharge power is 6000 W); the remaining
-discharge power is reported as a positive headroom.
+`-6000 W` when the maximum discharge power is 6000 W).
 
 ## Actions
 

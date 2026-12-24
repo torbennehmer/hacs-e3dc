@@ -342,12 +342,6 @@
             "pvi-ac-energy-l3": {
                 "name": "Inverter {index} energy L3"
             },
-            "ems-remaining-charge-power": {
-                "name": "Remaining charge power"
-            },
-            "ems-remaining-discharge-power": {
-                "name": "Remaining discharge power"
-            },
             "ems-used-charge-limit": {
                 "name": "Used charge limit"
             },

@@ -342,12 +342,6 @@
             "pvi-ac-energy-l3": {
                 "name": "Wechselrichter {index} Energie L3"
             },
-            "ems-remaining-charge-power": {
-                "name": "Verbleibende Ladeleistung"
-            },
-            "ems-remaining-discharge-power": {
-                "name": "Verbleibende Entladeleistung"
-            },
             "ems-used-charge-limit": {
                 "name": "Aktives Ladelimit"
             },

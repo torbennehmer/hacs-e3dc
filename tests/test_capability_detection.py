@@ -575,7 +575,6 @@ async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass
     """EMS loaders are gated per capability and use kebab-case data keys."""
     coordinator._capabilities.update(
         {
-            "ems_remaining": False,
             "ems_limits": False,
             "generator": False,
             "peak_shaving": False,
@@ -584,17 +583,14 @@ async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass
             "ep_delay": False,
         }
     )
-    await coordinator._load_and_process_remaining_battery_power()
     await coordinator._load_and_process_ems_limits()
     await coordinator._load_and_process_generator_state()
     await coordinator._load_and_process_ems_extended()
-    coordinator.proxy.get_remaining_battery_power.assert_not_called()
     coordinator.proxy.get_used_charge_discharge_limits.assert_not_called()
     coordinator.proxy.get_generator_state.assert_not_called()
 
     coordinator._capabilities.update(
         {
-            "ems_remaining": True,
             "ems_limits": True,
             "generator": True,
             "peak_shaving": True,
@@ -603,10 +599,6 @@ async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass
             "ep_delay": True,
         }
     )
-    coordinator.proxy.get_remaining_battery_power.return_value = {
-        "remaining-charge-power": 3000,
-        "remaining-discharge-power": 2500,
-    }
     coordinator.proxy.get_used_charge_discharge_limits.return_value = {
         "used-charge-limit": 1000,
         "used-discharge-limit": 900,
@@ -617,8 +609,6 @@ async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass
     coordinator.proxy.get_max_fuse_power.return_value = 24150
     coordinator.proxy.get_connected_power.return_value = 7560
     for key in (
-        "ems-remaining-charge-power",
-        "ems-remaining-discharge-power",
         "ems-used-charge-limit",
         "ems-used-discharge-limit",
         "ems-generator-state",
@@ -635,12 +625,10 @@ async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass
             enabled=True,
         )
 
-    await coordinator._load_and_process_remaining_battery_power()
     await coordinator._load_and_process_ems_limits()
     await coordinator._load_and_process_generator_state()
     await coordinator._load_and_process_ems_extended()
 
-    assert coordinator._mydata["ems-remaining-charge-power"] == 3000
     assert coordinator._mydata["ems-used-charge-limit"] == 1000
     assert coordinator._mydata["ems-generator-state"] is True
     assert coordinator._mydata["ems-connected-power"] == 7560
@@ -651,7 +639,6 @@ async def test_ems_loaders_skip_disabled_entities(coordinator, hass):
     """Disabled EMS entities do not trigger RSCP polling."""
     coordinator._capabilities.update(
         {
-            "ems_remaining": True,
             "ems_limits": True,
             "generator": True,
             "peak_shaving": True,
@@ -661,8 +648,6 @@ async def test_ems_loaders_skip_disabled_entities(coordinator, hass):
         }
     )
     for key in (
-        "ems-remaining-charge-power",
-        "ems-remaining-discharge-power",
         "ems-used-charge-limit",
         "ems-used-discharge-limit",
         "ems-generator-state",
@@ -679,12 +664,10 @@ async def test_ems_loaders_skip_disabled_entities(coordinator, hass):
             enabled=False,
         )
 
-    await coordinator._load_and_process_remaining_battery_power()
     await coordinator._load_and_process_ems_limits()
     await coordinator._load_and_process_generator_state()
     await coordinator._load_and_process_ems_extended()
 
-    coordinator.proxy.get_remaining_battery_power.assert_not_called()
     coordinator.proxy.get_used_charge_discharge_limits.assert_not_called()
     coordinator.proxy.get_generator_state.assert_not_called()
     coordinator.proxy.get_peak_shaving_power.assert_not_called()
