@@ -15,7 +15,7 @@ def test_redacts_network_information_from_diagnostics():
             "sys-gateway": "192.168.60.1",
             "sys-dns": "192.168.60.1",
             "sys-dhcp-status": "enabled",
-            "ems-remaining-charge-power": 97,
+            "ems-used-charge-limit": 97,
         },
         "nested": {"ip_address": "10.0.0.2", "gateway": "10.0.0.1", "dns": "1.1.1.1"},
         "system-mac": "F8:AB:CD:EF:12:34",
@@ -31,7 +31,7 @@ def test_redacts_network_information_from_diagnostics():
         "sys-dhcp-status",
     ):
         assert data["current_data"][key] == "<redacted>"
-    assert data["current_data"]["ems-remaining-charge-power"] == 97
+    assert data["current_data"]["ems-used-charge-limit"] == 97
     assert data["nested"] == {
         "ip_address": "<redacted>",
         "gateway": "<redacted>",
