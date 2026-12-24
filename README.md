@@ -216,8 +216,6 @@ Indices are discovered from the device and polled every 60 seconds.
 
 | Entity | Unit | Enabled by default | Description |
 |--------|------|--------------------|-------------|
-| DC/DC converter state | — | no | Current state (e.g. `IDLE`) |
-| DC/DC converter substate | — | no | Detailed substate |
 | DC/DC converter battery voltage | V | no | Battery-side voltage |
 | DC/DC converter DC link voltage | V | no | DC link (intermediate circuit) voltage |
 | DC/DC converter battery current | A | no | Battery-side current |
