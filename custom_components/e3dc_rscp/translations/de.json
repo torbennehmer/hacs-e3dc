@@ -235,6 +235,12 @@
                     "off": "Kein Neustart"
                 }
             },
+            "pvi-on-grid": {
+                "name": "Wechselrichter {index} am Netz"
+            },
+            "ems-generator-state": {
+                "name": "Generator aktiv"
+            },
             "sgready-active": {
                 "name": "SG Ready aktiv"
             },
@@ -305,6 +311,75 @@
                     "updating-modules": "Module und Dateien werden aktualisiert",
                     "updating-hardware": "Hardware wird aktualisiert"
                 }
+            },
+            "pvi-last-error": {
+                "name": "Wechselrichter {index} letzter Fehler"
+            },
+            "pvi-apparent-power-l1": {
+                "name": "Wechselrichter {index} Scheinleistung L1"
+            },
+            "pvi-apparent-power-l2": {
+                "name": "Wechselrichter {index} Scheinleistung L2"
+            },
+            "pvi-apparent-power-l3": {
+                "name": "Wechselrichter {index} Scheinleistung L3"
+            },
+            "pvi-reactive-power-l1": {
+                "name": "Wechselrichter {index} Blindleistung L1"
+            },
+            "pvi-reactive-power-l2": {
+                "name": "Wechselrichter {index} Blindleistung L2"
+            },
+            "pvi-reactive-power-l3": {
+                "name": "Wechselrichter {index} Blindleistung L3"
+            },
+            "pvi-ac-energy-l1": {
+                "name": "Wechselrichter {index} Energie L1"
+            },
+            "pvi-ac-energy-l2": {
+                "name": "Wechselrichter {index} Energie L2"
+            },
+            "pvi-ac-energy-l3": {
+                "name": "Wechselrichter {index} Energie L3"
+            },
+            "ems-used-charge-limit": {
+                "name": "Aktives Ladelimit"
+            },
+            "ems-used-discharge-limit": {
+                "name": "Aktives Entladelimit"
+            },
+            "ems-peak-shaving-power": {
+                "name": "Peak-Shaving-Leistungslimit"
+            },
+            "ems-max-fuse-power": {
+                "name": "Maximale Absicherungsleistung"
+            },
+            "ems-connected-power": {
+                "name": "Angeschlossene Leistung"
+            },
+            "ems-ep-delay": {
+                "name": "Notstromverzögerung"
+            },
+            "wallbox-diag-errors": {
+                "name": "Diagnose-Fehler"
+            },
+            "wallbox-diag-warnings": {
+                "name": "Diagnose-Warnungen"
+            },
+            "wallbox-diag-temp-1": {
+                "name": "Temperatur 1"
+            },
+            "wallbox-diag-temp-2": {
+                "name": "Temperatur 2"
+            },
+            "wallbox-power-phase": {
+                "name": "Leistung L{phase}"
+            },
+            "wallbox-energy-phase": {
+                "name": "Energie L{phase}"
+            },
+            "wallbox-active-phases": {
+                "name": "Aktive Phasen"
             },
             "dcdc-u-bat": {
                 "name": "DC/DC-Wandler {index} Batteriespannung"

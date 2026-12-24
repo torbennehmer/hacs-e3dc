@@ -410,6 +410,225 @@ class E3DCProxy:
         return outObj
 
     @e3dc_call
+    def get_wallbox_diagnostics(
+        self, wallbox_index: int, retries: int = 3
+    ) -> dict[str, Any]:
+        """Get wallbox diagnostic values (errors, warnings, temperatures)."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.WB_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.WB_INDEX, RscpType.UChar8, wallbox_index),
+                    (RscpTag.WB_REQ_DIAG_ERRORS, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_DIAG_WARNINGS, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_DIAG_TEMP_1, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_DIAG_TEMP_2, RscpType.NoneType, None),
+                ],
+            ),
+            retries=retries,
+            keepAlive=True,
+        )
+        return {
+            "diag_errors": rscpFindTagIndex(req, RscpTag.WB_DIAG_ERRORS),
+            "diag_warnings": rscpFindTagIndex(req, RscpTag.WB_DIAG_WARNINGS),
+            "diag_temp_1": rscpFindTagIndex(req, RscpTag.WB_DIAG_TEMP_1),
+            "diag_temp_2": rscpFindTagIndex(req, RscpTag.WB_DIAG_TEMP_2),
+        }
+
+    @e3dc_call
+    def get_wallbox_phase_data(
+        self, wallbox_index: int, retries: int = 3
+    ) -> dict[str, Any]:
+        """Get per-phase power/energy and the active-phase bitmask of a wallbox."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.WB_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.WB_INDEX, RscpType.UChar8, wallbox_index),
+                    (RscpTag.WB_REQ_PM_POWER_L1, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_POWER_L2, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_POWER_L3, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_ENERGY_L1, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_ENERGY_L2, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_ENERGY_L3, RscpType.NoneType, None),
+                    (RscpTag.WB_REQ_PM_ACTIVE_PHASES, RscpType.NoneType, None),
+                ],
+            ),
+            retries=retries,
+            keepAlive=True,
+        )
+        return {
+            "power_l1": self._round_or_none(
+                rscpFindTagIndex(req, RscpTag.WB_PM_POWER_L1), 0
+            ),
+            "power_l2": self._round_or_none(
+                rscpFindTagIndex(req, RscpTag.WB_PM_POWER_L2), 0
+            ),
+            "power_l3": self._round_or_none(
+                rscpFindTagIndex(req, RscpTag.WB_PM_POWER_L3), 0
+            ),
+            "energy_l1": self._round_or_none(
+                rscpFindTagIndex(req, RscpTag.WB_PM_ENERGY_L1), 3
+            ),
+            "energy_l2": self._round_or_none(
+                rscpFindTagIndex(req, RscpTag.WB_PM_ENERGY_L2), 3
+            ),
+            "energy_l3": self._round_or_none(
+                rscpFindTagIndex(req, RscpTag.WB_PM_ENERGY_L3), 3
+            ),
+            "active_phases": rscpFindTagIndex(req, RscpTag.WB_PM_ACTIVE_PHASES),
+        }
+
+    @staticmethod
+    def _round_or_none(value: Any, digits: int) -> float | None:
+        """Round a numeric RSCP float, or return None for errors/non-numbers."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            return round(float(value), digits)
+        except (TypeError, ValueError):
+            return None
+
+    @e3dc_call
+    def get_generator_state(self, retries: int = 3) -> dict[str, Any]:
+        """Get generator state."""
+        state = self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_GENERATOR_STATE, retries=retries, keepAlive=True
+        )
+        return {"generator_state": state}
+
+    @e3dc_call
+    def get_peak_shaving_power(self, retries: int = 3) -> Any:
+        """Get peak shaving power limit."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_PEAK_SHAVING_POWER,
+            retries=retries,
+            keepAlive=True,
+        )
+
+    @e3dc_call
+    def get_used_charge_discharge_limits(self, retries: int = 3) -> dict[str, Any]:
+        """Get used charge and discharge limits."""
+        return {
+            "used-charge-limit": self.e3dc.sendRequestTag(
+                RscpTag.EMS_REQ_USED_CHARGE_LIMIT,
+                retries=retries,
+                keepAlive=True,
+            ),
+            "used-discharge-limit": self.e3dc.sendRequestTag(
+                RscpTag.EMS_REQ_USED_DISCHARGE_LIMIT,
+                retries=retries,
+                keepAlive=True,
+            ),
+            "bat-charge-limit": self.e3dc.sendRequestTag(
+                RscpTag.EMS_REQ_BAT_CHARGE_LIMIT,
+                retries=retries,
+                keepAlive=True,
+            ),
+            "bat-discharge-limit": self.e3dc.sendRequestTag(
+                RscpTag.EMS_REQ_BAT_DISCHARGE_LIMIT,
+                retries=retries,
+                keepAlive=True,
+            ),
+        }
+
+    @e3dc_call
+    def get_max_fuse_power(self, retries: int = 3) -> Any:
+        """Get maximum fuse power setting."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_MAX_FUSE_POWER, retries=retries, keepAlive=True
+        )
+
+    @e3dc_call
+    def get_ep_delay(self, retries: int = 3) -> Any:
+        """Get the emergency power delay."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_EP_DELAY, retries=retries, keepAlive=True
+        )
+
+    @e3dc_call
+    def get_connected_power(self, retries: int = 3) -> Any:
+        """Get the connected power setting."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_CONNECTED_POWER, retries=retries, keepAlive=True
+        )
+
+    @e3dc_call
+    def get_pvi_on_grid(self, pvi_index: int = 0, retries: int = 3) -> dict[str, Any]:
+        """Get PVI on-grid and last error status for the given inverter."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, pvi_index),
+                    (RscpTag.PVI_REQ_ON_GRID, RscpType.NoneType, None),
+                    (RscpTag.PVI_REQ_LAST_ERROR, RscpType.NoneType, None),
+                ],
+            ),
+            retries=retries,
+            keepAlive=True,
+        )
+        return {
+            "on_grid": rscpFindTagIndex(req, RscpTag.PVI_ON_GRID),
+            "last_error": rscpFindTagIndex(req, RscpTag.PVI_LAST_ERROR),
+        }
+
+    @e3dc_call
+    def get_pvi_apparent_reactive_power(
+        self, pvi_index: int = 0, retries: int = 3
+    ) -> dict[str, Any]:
+        """Get PVI apparent and reactive power per phase."""
+        result: dict[str, Any] = {}
+        for phase in range(3):
+            req = self.e3dc.sendRequest(
+                (
+                    RscpTag.PVI_REQ_DATA,
+                    RscpType.Container,
+                    [
+                        (RscpTag.PVI_INDEX, RscpType.Uint16, pvi_index),
+                        (RscpTag.PVI_REQ_AC_APPARENTPOWER, RscpType.Uint16, phase),
+                        (RscpTag.PVI_REQ_AC_REACTIVEPOWER, RscpType.Uint16, phase),
+                    ],
+                ),
+                retries=retries,
+                keepAlive=True,
+            )
+            result[f"apparent-l{phase + 1}"] = self._pvi_value(
+                req, RscpTag.PVI_AC_APPARENTPOWER
+            )
+            result[f"reactive-l{phase + 1}"] = self._pvi_value(
+                req, RscpTag.PVI_AC_REACTIVEPOWER
+            )
+        return result
+
+    @e3dc_call
+    def get_pvi_ac_energy_all(
+        self, pvi_index: int = 0, retries: int = 3
+    ) -> dict[str, Any]:
+        """Get total AC energy produced per phase for the given inverter."""
+        result: dict[str, Any] = {}
+        for phase in range(3):
+            req = self.e3dc.sendRequest(
+                (
+                    RscpTag.PVI_REQ_DATA,
+                    RscpType.Container,
+                    [
+                        (RscpTag.PVI_INDEX, RscpType.Uint16, pvi_index),
+                        (RscpTag.PVI_REQ_AC_ENERGY_ALL, RscpType.Uint16, phase),
+                    ],
+                ),
+                retries=retries,
+                keepAlive=True,
+            )
+            result[f"energy-l{phase + 1}"] = self._pvi_value(
+                req, RscpTag.PVI_AC_ENERGY_ALL
+            )
+        return result
+
+    @e3dc_call
     def get_dcdc_count(self, retries: int = 3) -> int:
         """Return the number of hardware DC/DC controllers."""
         value = self.e3dc.sendRequestTag(

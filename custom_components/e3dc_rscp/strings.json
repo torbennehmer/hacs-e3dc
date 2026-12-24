@@ -235,6 +235,12 @@
           "off": "No restart"
         }
       },
+      "pvi-on-grid": {
+          "name": "Inverter {index} grid connected"
+      },
+      "ems-generator-state": {
+          "name": "Generator active"
+      },
       "sgready-active": {
         "name": "SG Ready active"
       },
@@ -305,6 +311,75 @@
           "updating-modules": "Updating modules and files",
           "updating-hardware": "Updating hardware"
         }
+      },
+      "pvi-last-error": {
+          "name": "Inverter {index} last error"
+      },
+      "pvi-apparent-power-l1": {
+          "name": "Inverter {index} apparent power L1"
+      },
+      "pvi-apparent-power-l2": {
+          "name": "Inverter {index} apparent power L2"
+      },
+      "pvi-apparent-power-l3": {
+          "name": "Inverter {index} apparent power L3"
+      },
+      "pvi-reactive-power-l1": {
+          "name": "Inverter {index} reactive power L1"
+      },
+      "pvi-reactive-power-l2": {
+          "name": "Inverter {index} reactive power L2"
+      },
+      "pvi-reactive-power-l3": {
+          "name": "Inverter {index} reactive power L3"
+      },
+      "pvi-ac-energy-l1": {
+          "name": "Inverter {index} energy L1"
+      },
+      "pvi-ac-energy-l2": {
+          "name": "Inverter {index} energy L2"
+      },
+      "pvi-ac-energy-l3": {
+          "name": "Inverter {index} energy L3"
+      },
+      "ems-used-charge-limit": {
+          "name": "Used charge limit"
+      },
+      "ems-used-discharge-limit": {
+          "name": "Used discharge limit"
+      },
+      "ems-peak-shaving-power": {
+          "name": "Peak shaving power limit"
+      },
+      "ems-max-fuse-power": {
+          "name": "Maximum fuse power"
+      },
+      "ems-connected-power": {
+          "name": "Connected power"
+      },
+      "ems-ep-delay": {
+          "name": "Emergency power delay"
+      },
+      "wallbox-diag-errors": {
+          "name": "Diagnostic errors"
+      },
+      "wallbox-diag-warnings": {
+          "name": "Diagnostic warnings"
+      },
+      "wallbox-diag-temp-1": {
+          "name": "Temperature 1"
+      },
+      "wallbox-diag-temp-2": {
+          "name": "Temperature 2"
+      },
+      "wallbox-power-phase": {
+          "name": "Power L{phase}"
+      },
+      "wallbox-energy-phase": {
+          "name": "Energy L{phase}"
+      },
+      "wallbox-active-phases": {
+          "name": "Active phases"
       },
       "dcdc-u-bat": {
           "name": "DC/DC converter {index} battery voltage"
