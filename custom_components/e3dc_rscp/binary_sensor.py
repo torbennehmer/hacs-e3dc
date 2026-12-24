@@ -1,5 +1,7 @@
 """E3DC Binary Sensors."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 import logging
 from typing import Final
@@ -32,6 +34,7 @@ class E3DCBinarySensorEntityDescription(BinarySensorEntityDescription):
 
 _CAPABILITY_BINARY_SENSOR_KEYS: dict[str, tuple[str, ...]] = {
     "sys_server": ("sys-server-online", "sys-system-rebooting"),
+    "generator": ("ems-generator-state",),
 }
 
 
@@ -269,7 +272,39 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
         off_icon="mdi:restart",
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    # ── EMS binary sensors ───────────────────────────────────────────
+    E3DCBinarySensorEntityDescription(
+        key="ems-generator-state",
+        translation_key="ems-generator-state",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        on_icon="mdi:engine",
+        off_icon="mdi:engine-off",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
 )
+
+
+def _build_pvi_binary_sensors(
+    coordinator: E3DCCoordinator, unique_id: str
+) -> list[E3DCBinarySensor]:
+    """Build PVI on-grid binary sensors for every supported inverter."""
+    entities: list[E3DCBinarySensor] = []
+    for index in coordinator.pvi_indices:
+        if not coordinator.has_capability(f"pvi_extended:{index}"):
+            continue
+        description = E3DCBinarySensorEntityDescription(
+            key=f"pvi-{index}-on-grid",
+            translation_key="pvi-on-grid",
+            translation_placeholders={"index": str(index + 1)},
+            entity_registry_enabled_default=False,
+            device_class=BinarySensorDeviceClass.CONNECTIVITY,
+            on_icon="mdi:power-plug",
+            off_icon="mdi:power-plug-off",
+            entity_category=EntityCategory.DIAGNOSTIC,
+        )
+        entities.append(E3DCBinarySensor(coordinator, description, unique_id))
+    return entities
 
 
 async def async_setup_entry(
@@ -283,6 +318,8 @@ async def async_setup_entry(
         for description in SENSOR_DESCRIPTIONS
         if _capability_allows(coordinator, description.key)
     ]
+
+    entities.extend(_build_pvi_binary_sensors(coordinator, entry.unique_id))
 
     for wallbox in coordinator.wallboxes:
         # Get the UID & Key for the given wallbox

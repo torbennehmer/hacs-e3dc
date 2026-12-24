@@ -146,6 +146,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_identify_farm(hass)
     await coordinator.async_identify_sgready()
     await coordinator.async_identify_wallboxes(hass)
+    await coordinator.async_detect_wallbox_capabilities()
     await coordinator.async_identify_batteries(hass)
     await _async_enable_additional_production_if_present(hass, entry, coordinator)
     await _async_enable_default_plant_entities(hass, entry)
