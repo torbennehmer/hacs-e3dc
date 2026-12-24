@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import copy
+from functools import partial
 import logging
 import re
 from traceback import format_exception
@@ -126,6 +127,22 @@ class _DiagnosticsDumper:
                     keepAlive=True,
                 )
             ),
+            "get_dcdc_count": self._query_data_for_dump(
+                partial(self.proxy.get_dcdc_count, retries=0)
+            ),
+            "get_dcdc_data": {
+                index: self._query_data_for_dump(
+                    partial(self.proxy.get_dcdc_data, index, retries=0)
+                )
+                for index in self.coordinator.dcdc_indices
+            },
+            # Empty unless battery devices are enabled, like the polling itself.
+            "get_battery_cell_voltage_range": {
+                index: self._query_data_for_dump(
+                    partial(self.proxy.get_battery_cell_voltage_range, index, retries=0)
+                )
+                for index in self.coordinator.battery_indices
+            },
         }
 
     def _query_data_for_dump(self, call: Callable[[], Any]) -> Any:

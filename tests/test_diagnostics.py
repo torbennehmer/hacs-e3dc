@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
+from homeassistant.exceptions import HomeAssistantError
+
 from custom_components.e3dc_rscp import diagnostics
 
 
@@ -64,3 +68,51 @@ def test_create_dump_does_not_mutate_source_data():
     assert dump["current_data"]["sys-ip-address"] == "<redacted>"
     assert dump["current_data"]["sys-dns"] == "<redacted>"
     assert dump["system-mac"].endswith("<redacted>")
+
+
+def test_dump_contains_dcdc_and_cell_voltage_queries_per_index():
+    """DC/DC and cell voltage data is dumped per index, failures are captured."""
+    dumper = object.__new__(diagnostics._DiagnosticsDumper)
+    dumper.e3dc = MagicMock()
+    dumper.proxy = MagicMock()
+    dumper.coordinator = MagicMock()
+    dumper.coordinator.data = {"db-day-startts": 0}
+    dumper.coordinator.dcdc_indices = [0, 1]
+    dumper.coordinator.battery_indices = [0, 2]
+    dumper.proxy.get_dcdc_count.return_value = 2
+
+    def dcdc_data(index, retries):
+        if index == 1:
+            raise HomeAssistantError("dcdc failed")
+        return {"u_bat": 56.0}
+
+    dumper.proxy.get_dcdc_data.side_effect = dcdc_data
+    dumper.proxy.get_battery_cell_voltage_range.side_effect = lambda index, retries: {
+        "max_cell_voltage": 3.4 + index
+    }
+
+    dumper._collect_data()
+
+    assert dumper.result["get_dcdc_count"] == 2
+    assert dumper.result["get_dcdc_data"][0] == {"u_bat": 56.0}
+    assert "dcdc failed" in "".join(dumper.result["get_dcdc_data"][1]["exception"])
+    assert dumper.result["get_battery_cell_voltage_range"] == {
+        0: {"max_cell_voltage": 3.4},
+        2: {"max_cell_voltage": 5.4},
+    }
+
+
+def test_dump_skips_cell_voltages_without_battery_devices():
+    """No cell voltage request is sent while battery devices are disabled."""
+    dumper = object.__new__(diagnostics._DiagnosticsDumper)
+    dumper.e3dc = MagicMock()
+    dumper.proxy = MagicMock()
+    dumper.coordinator = MagicMock()
+    dumper.coordinator.data = {"db-day-startts": 0}
+    dumper.coordinator.dcdc_indices = [0]
+    dumper.coordinator.battery_indices = []
+
+    dumper._collect_data()
+
+    assert dumper.result["get_battery_cell_voltage_range"] == {}
+    dumper.proxy.get_battery_cell_voltage_range.assert_not_called()
