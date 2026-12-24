@@ -477,3 +477,200 @@ async def test_discovery_unsupported_does_not_retry_or_warn(coordinator, hass, c
     assert proxy.get_batteries.call_count == 1
     assert proxy.get_dcdc_count.call_count == 1
     assert "Reload the integration" not in caplog.text
+
+
+async def test_multiple_pvi_indices_are_probed_and_polled(coordinator, hass):
+    """Every discovered PVI is probed and receives its own data keys."""
+    _supported_system_probes(coordinator)
+    coordinator.proxy.e3dc_config = {"pvis": [{"index": 0}, {"index": 3}]}
+    coordinator.proxy.get_pvi_on_grid.side_effect = lambda idx, **kwargs: {
+        "on_grid": True,
+        "last_error": "3 [00000000]",
+    }
+    coordinator.proxy.get_pvi_apparent_reactive_power.side_effect = (
+        lambda idx, **kwargs: {
+            "apparent-l1": 100.0 + idx,
+            "reactive-l1": 10.0 + idx,
+        }
+    )
+    coordinator.proxy.get_pvi_ac_energy_all.side_effect = lambda idx, **kwargs: {
+        "energy-l1": 1000.0 + idx
+    }
+
+    await coordinator._async_detect_capabilities()
+
+    assert coordinator.pvi_indices == [0, 3]
+    assert coordinator.has_capability("pvi_extended:0")
+    assert coordinator.has_capability("pvi_extended:3")
+    coordinator.proxy.get_pvi_on_grid.assert_any_call(3, retries=0)
+    for idx in (0, 3):
+        for suffix in (
+            "on-grid",
+            "last-error",
+            "apparent-l1",
+            "reactive-l1",
+            "ac-energy-l1",
+        ):
+            _register_hub_entity(
+                hass,
+                coordinator,
+                "binary_sensor" if suffix == "on-grid" else "sensor",
+                f"pvi-{idx}-{suffix}",
+                enabled=True,
+            )
+
+    await coordinator._load_and_process_pvi_extended(
+        include_power=True, include_energy=True
+    )
+    assert coordinator._mydata["pvi-3-on-grid"] is True
+    assert coordinator._mydata["pvi-3-last-error"] == "ok"
+    assert coordinator._mydata["pvi-3-apparent-l1"] == 103.0
+    assert coordinator._mydata["pvi-3-ac-energy-l1"] == 1003.0
+    assert coordinator._mydata["pvi-0-last-error-attributes"]["error_active"] is False
+
+
+@pytest.mark.asyncio
+async def test_pvi_extended_skipped_on_farm_controller(coordinator):
+    """Farm controllers do not poll PVI extended data."""
+    coordinator._isFarmController = True
+    coordinator._pvi_indices = [0]
+    coordinator._capabilities["pvi_extended:0"] = True
+    await coordinator._load_and_process_pvi_extended(
+        include_power=True, include_energy=True
+    )
+    coordinator.proxy.get_pvi_on_grid.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_pvi_extended_skips_disabled_entities(coordinator, hass):
+    """Disabled PVI entities do not trigger RSCP polling."""
+    coordinator._pvi_indices = [0]
+    coordinator._capabilities["pvi_extended:0"] = True
+    for suffix in (
+        "on-grid",
+        "last-error",
+        "apparent-l1",
+        "reactive-l1",
+        "ac-energy-l1",
+    ):
+        _register_hub_entity(
+            hass,
+            coordinator,
+            "binary_sensor" if suffix == "on-grid" else "sensor",
+            f"pvi-0-{suffix}",
+            enabled=False,
+        )
+
+    await coordinator._load_and_process_pvi_extended(
+        include_power=True, include_energy=True
+    )
+
+    coordinator.proxy.get_pvi_on_grid.assert_not_called()
+    coordinator.proxy.get_pvi_apparent_reactive_power.assert_not_called()
+    coordinator.proxy.get_pvi_ac_energy_all.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass):
+    """EMS loaders are gated per capability and use kebab-case data keys."""
+    coordinator._capabilities.update(
+        {
+            "ems_limits": False,
+            "generator": False,
+            "peak_shaving": False,
+            "max_fuse_power": False,
+            "connected_power": False,
+            "ep_delay": False,
+        }
+    )
+    await coordinator._load_and_process_ems_limits()
+    await coordinator._load_and_process_generator_state()
+    await coordinator._load_and_process_ems_extended()
+    coordinator.proxy.get_used_charge_discharge_limits.assert_not_called()
+    coordinator.proxy.get_generator_state.assert_not_called()
+
+    coordinator._capabilities.update(
+        {
+            "ems_limits": True,
+            "generator": True,
+            "peak_shaving": True,
+            "max_fuse_power": True,
+            "connected_power": True,
+            "ep_delay": True,
+        }
+    )
+    coordinator.proxy.get_used_charge_discharge_limits.return_value = {
+        "used-charge-limit": 1000,
+        "used-discharge-limit": 900,
+    }
+    coordinator.proxy.get_generator_state.return_value = {"generator_state": 1}
+    coordinator.proxy.get_peak_shaving_power.return_value = 5000
+    coordinator.proxy.get_ep_delay.return_value = 10
+    coordinator.proxy.get_max_fuse_power.return_value = 24150
+    coordinator.proxy.get_connected_power.return_value = 7560
+    for key in (
+        "ems-used-charge-limit",
+        "ems-used-discharge-limit",
+        "ems-generator-state",
+        "ems-peak-shaving-power",
+        "ems-max-fuse-power",
+        "ems-connected-power",
+        "ems-ep-delay",
+    ):
+        _register_hub_entity(
+            hass,
+            coordinator,
+            "binary_sensor" if key == "ems-generator-state" else "sensor",
+            key,
+            enabled=True,
+        )
+
+    await coordinator._load_and_process_ems_limits()
+    await coordinator._load_and_process_generator_state()
+    await coordinator._load_and_process_ems_extended()
+
+    assert coordinator._mydata["ems-used-charge-limit"] == 1000
+    assert coordinator._mydata["ems-generator-state"] is True
+    assert coordinator._mydata["ems-connected-power"] == 7560
+
+
+@pytest.mark.asyncio
+async def test_ems_loaders_skip_disabled_entities(coordinator, hass):
+    """Disabled EMS entities do not trigger RSCP polling."""
+    coordinator._capabilities.update(
+        {
+            "ems_limits": True,
+            "generator": True,
+            "peak_shaving": True,
+            "max_fuse_power": True,
+            "connected_power": True,
+            "ep_delay": True,
+        }
+    )
+    for key in (
+        "ems-used-charge-limit",
+        "ems-used-discharge-limit",
+        "ems-generator-state",
+        "ems-peak-shaving-power",
+        "ems-max-fuse-power",
+        "ems-connected-power",
+        "ems-ep-delay",
+    ):
+        _register_hub_entity(
+            hass,
+            coordinator,
+            "binary_sensor" if key == "ems-generator-state" else "sensor",
+            key,
+            enabled=False,
+        )
+
+    await coordinator._load_and_process_ems_limits()
+    await coordinator._load_and_process_generator_state()
+    await coordinator._load_and_process_ems_extended()
+
+    coordinator.proxy.get_used_charge_discharge_limits.assert_not_called()
+    coordinator.proxy.get_generator_state.assert_not_called()
+    coordinator.proxy.get_peak_shaving_power.assert_not_called()
+    coordinator.proxy.get_max_fuse_power.assert_not_called()
+    coordinator.proxy.get_connected_power.assert_not_called()
+    coordinator.proxy.get_ep_delay.assert_not_called()
