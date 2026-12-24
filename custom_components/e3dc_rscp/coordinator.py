@@ -63,6 +63,7 @@ from .battery_manager import E3DCBatteryManager, E3DCBattery, E3DCBatteryPack
 
 _LOGGER = logging.getLogger(__name__)
 _STAT_REFRESH_INTERVAL = 60
+_MEDIUM_REFRESH_INTERVAL = 60
 _SLOW_REFRESH_INTERVAL = 300
 _EMERGENCY_POWER_RESERVE_REFRESH_INTERVAL = 60
 _CAPABILITY_RETRY_BASE_INTERVAL = 60
@@ -134,7 +135,8 @@ def _capability_value_valid(value: Any) -> bool:
     if isinstance(value, dict):
         return any(_capability_value_valid(item) for item in value.values())
     if isinstance(value, str):
-        return bool(value.strip())
+        text = value.strip()
+        return bool(text) and not text.startswith("RSCP_ERR_")
     return True
 
 
@@ -217,7 +219,10 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._network_info: dict[str, Any] | None = None
         self._next_slow_update: float = 0
         self._next_emergency_power_reserve_update: float = 0
+        self._next_medium_update: float = 0
         self._warned_loaders: set[str] = set()
+        self._battery_indices: list[int] = []
+        self._dcdc_indices: list[int] = []
 
         # Initialize battery manager
         self.battery_manager = E3DCBatteryManager(
@@ -335,6 +340,37 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return None
         return validator(result)
 
+    async def _discover_with_retries(
+        self, name: str, func: Any, attempts: int = _MAX_CAPABILITY_RETRIES
+    ) -> Any | None:
+        """Run an index discovery call with bounded retries and a warning."""
+        last_error: Exception | None = None
+        for attempt in range(attempts):
+            try:
+                return await self.hass.async_add_executor_job(func)
+            except E3DCFeatureUnsupportedError as ex:
+                # The device does not implement this discovery request at all;
+                # retrying or suggesting a reload would not help.
+                _LOGGER.debug("%s discovery not supported: %s", name, ex)
+                return None
+            except Exception as ex:  # noqa: BLE001 - discovery must not fail setup
+                last_error = ex
+                _LOGGER.debug(
+                    "%s discovery failed (attempt %s/%s): %s",
+                    name,
+                    attempt + 1,
+                    attempts,
+                    ex,
+                )
+        _LOGGER.warning(
+            "%s discovery failed after %s attempts; falling back to index 0. "
+            "Reload the integration if additional devices are present: %s",
+            name,
+            attempts,
+            last_error,
+        )
+        return None
+
     async def _async_detect_capabilities(self) -> None:
         """Detect which optional RSCP features the device supports.
 
@@ -369,6 +405,58 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ("sys_update", partial(self.proxy.get_update_status, retries=0)),
             ("emergency_power_reserve", _emergency_power_reserve),
         ]
+
+        # Discover battery packs and build per-index probes only when battery
+        # devices are enabled; otherwise keep battery identification skipped.
+        battery_indices: list[int] = []
+        if self.create_battery_devices:
+            battery_indices = [0]
+            batteries = await self._discover_with_retries(
+                "Battery pack index", self.proxy.get_batteries
+            )
+            if isinstance(batteries, list):
+                discovered = sorted(
+                    {
+                        int(entry["index"])
+                        for entry in batteries
+                        if isinstance(entry, dict) and "index" in entry
+                    }
+                )
+                if discovered:
+                    battery_indices = discovered
+        self._battery_indices = battery_indices
+        for idx in battery_indices:
+            probes.append(
+                (
+                    f"battery_cells:{idx}",
+                    partial(
+                        self.proxy.get_battery_cell_voltage_range,
+                        idx,
+                        retries=0,
+                    ),
+                )
+            )
+
+        # Discover DCDC controller count (fall back to index 0).
+        dcdc_indices = [0]
+        dcdc_count = await self._discover_with_retries(
+            "DCDC controller count",
+            partial(self.proxy.get_dcdc_count, retries=0),
+        )
+        if (
+            isinstance(dcdc_count, int)
+            and not isinstance(dcdc_count, bool)
+            and dcdc_count > 0
+        ):
+            dcdc_indices = list(range(dcdc_count))
+        self._dcdc_indices = dcdc_indices
+        for idx in dcdc_indices:
+            probes.append(
+                (
+                    f"dcdc:{idx}",
+                    partial(self.proxy.get_dcdc_data, idx, retries=0),
+                )
+            )
 
         for name, func in probes:
             result = await self._probe_capability(name, func)
@@ -452,6 +540,16 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Return True if any of the given unique IDs is enabled."""
         enabled = self._enabled_entity_unique_ids()
         return any(unique_id in enabled for unique_id in unique_ids)
+
+    @property
+    def battery_indices(self) -> list[int]:
+        """Return discovered battery pack indices."""
+        return list(self._battery_indices)
+
+    @property
+    def dcdc_indices(self) -> list[int]:
+        """Return discovered DCDC converter indices."""
+        return list(self._dcdc_indices)
 
     async def _load_static_system_info(self) -> None:
         """Load static network information once at connect time."""
@@ -789,12 +887,24 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         await self._async_retry_unknown_capabilities()
 
-        if time() >= self._next_slow_update:
+        slow_due = time() >= self._next_slow_update
+        medium_due = slow_due or time() >= self._next_medium_update
+
+        if medium_due:
+            _LOGGER.debug("Polling DCDC converter data")
+            await self._load_and_process_dcdc_data()
+
+            _LOGGER.debug("Polling battery extended data")
+            await self._load_and_process_battery_extended(include_cells=True)
+
+        if slow_due:
             _LOGGER.debug("Polling system info extended data")
             await self._load_and_process_system_info_extended(
                 include_server=True, include_slow=True
             )
             self._next_slow_update = time() + _SLOW_REFRESH_INTERVAL
+        if medium_due:
+            self._next_medium_update = time() + _MEDIUM_REFRESH_INTERVAL
 
         # Only poll power statstics once per minute. E3DC updates it only once per 15
         # minutes anyway, this should be a good compromise to get the metrics shortly
@@ -1003,6 +1113,78 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         for key, value in request_data.items():
             self._mydata[key] = value
+
+    async def _load_and_process_dcdc_data(self) -> None:
+        """Load and process DC-DC converter status data for all indices."""
+        for idx in self._dcdc_indices:
+            if not self.has_capability(f"dcdc:{idx}"):
+                continue
+            keys = tuple(
+                f"dcdc-{idx}-{suffix}"
+                for suffix in (
+                    "u-bat",
+                    "u-dcl",
+                    "i-bat",
+                    "i-dcl",
+                    "p-bat",
+                    "p-dcl",
+                )
+            )
+            if not self._has_enabled_hub_entities(keys):
+                continue
+            try:
+                request_data: dict[str, Any] = await self.hass.async_add_executor_job(
+                    self.proxy.get_dcdc_data, idx
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error(
+                    f"dcdc:{idx}", f"Failed to load DCDC {idx} data", ex
+                )
+                continue
+            prefix = f"dcdc-{idx}"
+            for key in (
+                "u_bat",
+                "u_dcl",
+                "i_bat",
+                "i_dcl",
+                "p_bat",
+                "p_dcl",
+            ):
+                self._mydata[f"{prefix}-{key.replace('_', '-')}"] = request_data.get(
+                    key
+                )
+
+    async def _load_and_process_battery_extended(
+        self, include_cells: bool = True
+    ) -> None:
+        """Load battery cell voltages for all pack indices."""
+        if not self.create_battery_devices:
+            return
+        for idx in self._battery_indices:
+            if (
+                include_cells
+                and self.has_capability(f"battery_cells:{idx}")
+                and self._has_enabled_hub_entities(
+                    (f"bat-{idx}-max-cell-voltage", f"bat-{idx}-min-cell-voltage")
+                )
+            ):
+                try:
+                    cell_data = await self.hass.async_add_executor_job(
+                        self.proxy.get_battery_cell_voltage_range, idx
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"battery_cells:{idx}",
+                        f"Failed to load battery {idx} cell voltages",
+                        ex,
+                    )
+                else:
+                    self._mydata[f"bat-{idx}-max-cell-voltage"] = cell_data.get(
+                        "max_cell_voltage"
+                    )
+                    self._mydata[f"bat-{idx}-min-cell-voltage"] = cell_data.get(
+                        "min_cell_voltage"
+                    )
 
     async def _load_and_process_system_info_extended(
         self, include_server: bool = True, include_slow: bool = False

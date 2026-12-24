@@ -130,6 +130,13 @@ def e3dc_call(func) -> Callable[..., Any]:
     return wrapper_handle_e3dc_ex
 
 
+def _sanitize_rscp_value(value: Any) -> Any:
+    """Return None for RSCP error strings returned inside response containers."""
+    if isinstance(value, str) and value.strip().startswith("RSCP_ERR_"):
+        return None
+    return value
+
+
 class E3DCProxy:
     """Proxies requests to pye3dc, takes care of error and async handling."""
 
@@ -401,6 +408,87 @@ class E3DCProxy:
             )
 
         return outObj
+
+    @e3dc_call
+    def get_dcdc_count(self, retries: int = 3) -> int:
+        """Return the number of hardware DC/DC controllers."""
+        value = self.e3dc.sendRequestTag(
+            RscpTag.DCDC_REQ_COUNT_HW_CONTROLLER, retries=retries, keepAlive=True
+        )
+        if value is None or isinstance(value, bool):
+            return 0
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return 0
+
+    @e3dc_call
+    def get_dcdc_data(self, dcdc_index: int = 0, retries: int = 3) -> dict[str, Any]:
+        """Get DC-DC converter voltages, currents and power metrics."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.DCDC_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.DCDC_INDEX, RscpType.Uint16, dcdc_index),
+                    (RscpTag.DCDC_REQ_U_BAT, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_U_DCL, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_I_BAT, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_I_DCL, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_P_BAT, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_P_DCL, RscpType.NoneType, None),
+                ],
+            ),
+            retries=retries,
+            keepAlive=True,
+        )
+        result: dict[str, Any] = {}
+        result["u_bat"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_U_BAT)
+        )
+        result["u_dcl"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_U_DCL)
+        )
+        result["i_bat"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_I_BAT)
+        )
+        result["i_dcl"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_I_DCL)
+        )
+        result["p_bat"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_P_BAT)
+        )
+        result["p_dcl"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_P_DCL)
+        )
+        return result
+
+    @e3dc_call
+    def get_battery_cell_voltage_range(
+        self, bat_index: int = 0, retries: int = 3
+    ) -> dict[str, Any]:
+        """Get min/max cell voltages for the given battery pack index."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.BAT_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.BAT_INDEX, RscpType.Uint16, bat_index),
+                    (RscpTag.BAT_REQ_MAX_DCB_CELL_VOLTAGE, RscpType.NoneType, None),
+                    (RscpTag.BAT_REQ_MIN_DCB_CELL_VOLTAGE, RscpType.NoneType, None),
+                ],
+            ),
+            retries=retries,
+            keepAlive=True,
+        )
+        return {
+            "max_cell_voltage": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.BAT_MAX_DCB_CELL_VOLTAGE)
+            ),
+            "min_cell_voltage": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.BAT_MIN_DCB_CELL_VOLTAGE)
+            ),
+        }
 
     @e3dc_call
     def get_fs_usage(self, retries: int = 3) -> dict[str, Any]:
