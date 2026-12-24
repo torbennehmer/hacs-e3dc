@@ -176,3 +176,63 @@ def test_battery_entities_not_created_without_battery_devices_option():
     coordinator.has_capability.return_value = True
     coordinator.battery_packs = []
     assert _build_battery_extended_sensors(coordinator, "uid") == []
+
+
+def test_pvi_entity_builders_cover_indices():
+    """PVI sensors and binary sensors are created per supported inverter."""
+    from unittest.mock import MagicMock
+
+    from custom_components.e3dc_rscp.binary_sensor import _build_pvi_binary_sensors
+    from custom_components.e3dc_rscp.sensor import _build_pvi_extended_sensors
+
+    coordinator = MagicMock()
+    coordinator.pvi_indices = [0, 2]
+    coordinator.capability_set = {"pvi_extended:0", "pvi_extended:2"}
+    coordinator.has_capability.side_effect = lambda name: (
+        name in coordinator.capability_set
+    )
+
+    sensors = _build_pvi_extended_sensors(coordinator, "uid")
+    keys = {e.entity_description.key for e in sensors}
+    assert "pvi-0-last-error" in keys
+    assert "pvi-2-apparent-l1" in keys
+    assert "pvi-2-ac-energy-l3" in keys
+    assert all(
+        e.entity_description.entity_registry_enabled_default is False for e in sensors
+    )
+    assert all("_" not in key for key in keys)
+
+    binary = _build_pvi_binary_sensors(coordinator, "uid")
+    assert {e.entity_description.key for e in binary} == {
+        "pvi-0-on-grid",
+        "pvi-2-on-grid",
+    }
+    assert all(
+        e.entity_description.entity_registry_enabled_default is False for e in binary
+    )
+
+
+def test_translations_cover_pvi_entities():
+    """PVI entity translation keys exist in all translation files."""
+    files = [
+        Path("custom_components/e3dc_rscp/strings.json"),
+        TRANSLATIONS_DIR / "en.json",
+        TRANSLATIONS_DIR / "de.json",
+    ]
+    sensor_keys = [
+        "pvi-last-error",
+        "pvi-apparent-power-l1",
+        "pvi-apparent-power-l2",
+        "pvi-apparent-power-l3",
+        "pvi-reactive-power-l1",
+        "pvi-reactive-power-l2",
+        "pvi-reactive-power-l3",
+        "pvi-ac-energy-l1",
+        "pvi-ac-energy-l2",
+        "pvi-ac-energy-l3",
+    ]
+    for path in files:
+        data = json.loads(path.read_text())
+        for key in sensor_keys:
+            assert key in data["entity"]["sensor"], (path, key)
+        assert "pvi-on-grid" in data["entity"]["binary_sensor"]
