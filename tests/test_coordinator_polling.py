@@ -49,7 +49,6 @@ async def test_update_data_respects_medium_and_slow_intervals(
         (
             "sys-fs-use-percent",
             "sys-update-status",
-            "ems-remaining-charge-power",
             "ems-used-charge-limit",
             "ems-generator-state",
             "ems-ep-delay",
@@ -60,7 +59,6 @@ async def test_update_data_respects_medium_and_slow_intervals(
             "sys_fs_usage": True,
             "sys_update": True,
             "sys_server": False,
-            "ems_remaining": True,
             "ems_limits": True,
             "generator": True,
             "ep_delay": True,
@@ -73,10 +71,6 @@ async def test_update_data_respects_medium_and_slow_intervals(
     coordinator._pending_wallbox_probes = {}
     coordinator.proxy.get_fs_usage.return_value = {"fs_use_percent": 32}
     coordinator.proxy.get_update_status.return_value = 0
-    coordinator.proxy.get_remaining_battery_power.return_value = {
-        "remaining-charge-power": 100,
-        "remaining-discharge-power": 90,
-    }
     coordinator.proxy.get_used_charge_discharge_limits.return_value = {
         "used-charge-limit": 50
     }
@@ -86,18 +80,18 @@ async def test_update_data_respects_medium_and_slow_intervals(
     await coordinator._async_update_data()
     assert coordinator.proxy.get_fs_usage.call_count == 1
     assert coordinator.proxy.get_ep_delay.call_count == 1
-    assert coordinator.proxy.get_remaining_battery_power.call_count == 1
+    assert coordinator.proxy.get_generator_state.call_count == 1
     assert coordinator._next_medium_update > 0
     assert coordinator._next_slow_update > 0
 
     await coordinator._async_update_data()
     assert coordinator.proxy.get_fs_usage.call_count == 1
     assert coordinator.proxy.get_ep_delay.call_count == 1
-    assert coordinator.proxy.get_remaining_battery_power.call_count == 1
+    assert coordinator.proxy.get_generator_state.call_count == 1
 
     coordinator._next_medium_update = 0
     await coordinator._async_update_data()
-    assert coordinator.proxy.get_remaining_battery_power.call_count == 2
+    assert coordinator.proxy.get_generator_state.call_count == 2
     assert coordinator.proxy.get_fs_usage.call_count == 1
 
     coordinator._next_slow_update = 0

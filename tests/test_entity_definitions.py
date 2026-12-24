@@ -336,8 +336,6 @@ def test_all_new_monitoring_entities_disabled_by_default():
         "sys-fs-size",
         "sys-ip-address",
         "sys-update-status",
-        "ems-remaining-charge-power",
-        "ems-remaining-discharge-power",
         "ems-used-charge-limit",
         "ems-used-discharge-limit",
         "ems-peak-shaving-power",
