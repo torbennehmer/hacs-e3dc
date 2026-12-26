@@ -10,8 +10,8 @@ from threading import Lock
 
 from e3dc import E3DC, SendError, NotAvailableError, RSCPKeyError, AuthenticationError
 from e3dc._rscpLib import rscpFindTag, rscpFindTagIndex
-from e3dc._rscpTags import RscpTag, RscpType, PowermeterType
-from e3dc._e3dc_rscp_local import DEFAULT_PORT as RSCP_PORT
+from e3dc._rscpTags import RscpTag, RscpType, PowermeterType, RscpError
+from e3dc._e3dc_rscp_local import DEFAULT_PORT as RSCP_PORT, CommunicationError
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME, CONF_PORT
@@ -23,6 +23,39 @@ from .const import CONF_RSCPKEY
 _LOGGER = logging.getLogger(__name__)
 
 FARM_PARAM_SERIALNO = "FARM_PARAM_SERIALNO"
+
+# RSCP errors that prove the device does not implement a tag. Any other error
+# (timeouts, connection failures, ALREADY_IN_USE, ...) is transient/ambiguous.
+_UNSUPPORTED_RSCP_ERRORS = frozenset(
+    {
+        RscpError.RSCP_ERR_NOT_AVAILABLE.name,
+        RscpError.RSCP_ERR_UNKNOWN_TAG.name,
+        RscpError.RSCP_ERR_NOT_HANDLED.name,
+    }
+)
+
+
+class E3DCFeatureUnsupportedError(HomeAssistantError):
+    """Raised when the E3DC explicitly reports a tag as unsupported."""
+
+
+def _is_unsupported_exception(ex: Exception) -> bool:
+    """Return True when the exception chain carries an unsupported-tag error."""
+    seen: set[int] = set()
+    current: BaseException | None = ex
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, NotAvailableError):
+            return True
+        if isinstance(current, CommunicationError) and current.args:
+            if str(current.args[0]) in _UNSUPPORTED_RSCP_ERRORS:
+                return True
+        current = current.__cause__ or current.__context__
+    return False
+
+
+class E3DCAlreadyInUseError(HomeAssistantError):
+    """The E3DC rejected a request with RSCP_ERR_ALREADY_IN_USE."""
 
 
 def _safe_tag_value(msg: Any, tag: RscpTag) -> Any:
@@ -79,6 +112,20 @@ class ThreadSafeE3DC(E3DC):
             return super().sendRequest(*args, **kwargs)
 
 
+def _is_already_in_use(ex: SendError) -> bool:
+    """Check whether a SendError was caused by RSCP_ERR_ALREADY_IN_USE.
+
+    pye3dc raises SendError from within its retry handler, so the underlying
+    CommunicationError, carrying the RSCP error name, is the implicit context.
+    """
+    cause = ex.__cause__ or ex.__context__
+    return (
+        isinstance(cause, CommunicationError)
+        and len(cause.args) > 0
+        and cause.args[0] == RscpError.RSCP_ERR_ALREADY_IN_USE.name
+    )
+
+
 def e3dc_call(func) -> Callable[..., Any]:
     """Wrap e3dc call in boilerplate exception handling."""
 
@@ -88,12 +135,19 @@ def e3dc_call(func) -> Callable[..., Any]:
         try:
             return func(*args, **kwargs)
         except NotAvailableError as ex:
-            _LOGGER.debug("E3DC is unavailable: %s", ex, exc_info=True)
-            raise HomeAssistantError(
-                "Communication Failure: E3DC not available"
-            ) from ex
+            _LOGGER.debug("E3DC tag is not available: %s", ex, exc_info=True)
+            raise E3DCFeatureUnsupportedError("Feature not supported by E3DC") from ex
         except SendError as ex:
+            if _is_unsupported_exception(ex):
+                _LOGGER.debug("E3DC tag is not supported: %s", ex, exc_info=True)
+                raise E3DCFeatureUnsupportedError(
+                    "Feature not supported by E3DC"
+                ) from ex
             _LOGGER.debug("Communication error with E3DC: %s", ex, exc_info=True)
+            if _is_already_in_use(ex):
+                raise E3DCAlreadyInUseError(
+                    "Communication Failure: E3DC rejected request as already in use"
+                ) from ex
             raise HomeAssistantError(
                 "Communication Failure: Failed to send data"
             ) from ex
@@ -114,6 +168,13 @@ def e3dc_call(func) -> Callable[..., Any]:
             raise HomeAssistantError("Fatal error when talking to E3DC") from ex
 
     return wrapper_handle_e3dc_ex
+
+
+def _sanitize_rscp_value(value: Any) -> Any:
+    """Return None for RSCP error strings returned inside response containers."""
+    if isinstance(value, str) and value.strip().startswith("RSCP_ERR_"):
+        return None
+    return value
 
 
 class E3DCProxy:
@@ -190,15 +251,13 @@ class E3DCProxy:
         result: dict[str, Any] = {}
         result["active"] = rscpFindTag(data, RscpTag.EMS_MANUAL_CHARGE_ACTIVE)[2]
 
-        # These seem to be kAh per individual cell, so this is considered very strange.
-        # To get this working for a start, we assume 3,65 V per cell, taking my own unit
-        # as a base, but this obviously will need some real work to base this on
-        # current voltages.
-        # Round to Watts, this should prevent negative values in the magnitude of 10^-6,
-        # which are probably floating point errors.
+        # The counter reports the energy charged so far in Wh (verified against a
+        # 200 Wh manual charge: the counter ends at ~200 and matches the integrated
+        # battery charge power). Convert to kWh and round to Wh, this should prevent
+        # negative values in the magnitude of 10^-6, which are probably floating
+        # point errors.
         tmp = rscpFindTag(data, RscpTag.EMS_MANUAL_CHARGE_ENERGY_COUNTER)[2]
-        powerfactor = 3.65
-        result["energy"] = round(tmp * powerfactor, 3)
+        result["energy"] = round(tmp / 1000, 3)
 
         # The timestamp seem to correctly show the UTC Date when manual charging started
         # Not yet enabled, just for reference.
@@ -269,9 +328,80 @@ class E3DCProxy:
         return {"count": len(errors), "errors": errors}
 
     @e3dc_call
+    def get_emergency_power_reserve(self, retries: int = 3) -> dict[str, Any]:
+        """Load the emergency power reserve, values the E3DC omits are None."""
+        data = self.e3dc.sendRequest(
+            (RscpTag.SE_REQ_EP_RESERVE, RscpType.NoneType, None),
+            retries=retries,
+            keepAlive=True,
+        )
+        return self._parse_emergency_power_reserve(data)
+
+    def _parse_emergency_power_reserve(self, data: Any) -> dict[str, Any]:
+        """Extract the reserve in Wh from a SE_EP_RESERVE container.
+
+        SE_PARAM_EP_RESERVE is left out on purpose: it is the share of the
+        maximum reserve, not of the battery (5907 of 11814 Wh reads as 50 %).
+        """
+
+        def number(tag: RscpTag) -> float | None:
+            # Errors come back as strings in place of the value, skip those.
+            value = rscpFindTagIndex(data, tag)
+            return value if isinstance(value, int | float) else None
+
+        return {
+            "energy": number(RscpTag.SE_PARAM_EP_RESERVE_W),
+            "max-energy": number(RscpTag.SE_PARAM_EP_RESERVE_MAX_W),
+        }
+
+    @e3dc_call
     def get_powermeters(self) -> dict[str, Any]:
         """Load available powermeters from E3DC."""
         return self.e3dc.get_powermeters(keepAlive=True)
+
+    def _resolve_pvi_string_count(
+        self, pvi_index: int, used_fallback: int | None
+    ) -> int:
+        """Return DC string count preferring max over used (#413).
+
+        Some firmwares report ``PVI_USED_STRING_COUNT`` too low while further
+        DC inputs still produce. Prefer ``PVI_DC_MAX_STRING_COUNT``; fall back
+        to used (from RSCP or pye3dc discovery) if max is missing.
+        """
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, pvi_index),
+                    (RscpTag.PVI_REQ_DC_MAX_STRING_COUNT, RscpType.NoneType, None),
+                    (RscpTag.PVI_REQ_USED_STRING_COUNT, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        max_count = rscpFindTagIndex(req, RscpTag.PVI_DC_MAX_STRING_COUNT)
+        if max_count is not None:
+            return int(max_count)
+        used = rscpFindTagIndex(req, RscpTag.PVI_USED_STRING_COUNT)
+        if used is not None:
+            return int(used)
+        return int(used_fallback or 0)
+
+    @e3dc_call
+    def get_pvis(self) -> list[dict[str, Any]]:
+        """Load available PV inverters from E3DC.
+
+        Overrides pye3dc's ``strings`` (from ``PVI_USED_STRING_COUNT``) with
+        ``PVI_DC_MAX_STRING_COUNT`` when available so all live DC inputs get
+        sensors (#413).
+        """
+        pvis = self.e3dc.get_pvis(keepAlive=True)
+        for pvi in pvis:
+            pvi["strings"] = self._resolve_pvi_string_count(
+                int(pvi["index"]), pvi.get("strings")
+            )
+        return pvis
 
     @e3dc_call
     def get_wallbox_ems_settings(self) -> dict[str, Any]:
@@ -370,31 +500,165 @@ class E3DCProxy:
         return outObj
 
     @e3dc_call
-    def get_batteries(self) -> list[dict[str, Any]]:
-        """Return general information about installed batteries."""
-        return self.e3dc.get_batteries()
+    def get_dcdc_count(self, retries: int = 3) -> int:
+        """Return the number of hardware DC/DC controllers."""
+        value = self.e3dc.sendRequestTag(
+            RscpTag.DCDC_REQ_COUNT_HW_CONTROLLER, retries=retries, keepAlive=True
+        )
+        if value is None or isinstance(value, bool):
+            return 0
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return 0
 
     @e3dc_call
-    def get_battery_data(self) -> list[dict[str, Any]]:
-        """Return sensor data for all installed battery packs."""
-        # Get battery configuration to determine how many packs exist
-        batteries_config = self.e3dc.get_batteries()
+    def get_dcdc_data(self, dcdc_index: int = 0, retries: int = 3) -> dict[str, Any]:
+        """Get DC-DC converter voltages, currents and power metrics."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.DCDC_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.DCDC_INDEX, RscpType.Uint16, dcdc_index),
+                    (RscpTag.DCDC_REQ_U_BAT, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_U_DCL, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_I_BAT, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_I_DCL, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_P_BAT, RscpType.NoneType, None),
+                    (RscpTag.DCDC_REQ_P_DCL, RscpType.NoneType, None),
+                ],
+            ),
+            retries=retries,
+            keepAlive=True,
+        )
+        result: dict[str, Any] = {}
+        result["u_bat"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_U_BAT)
+        )
+        result["u_dcl"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_U_DCL)
+        )
+        result["i_bat"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_I_BAT)
+        )
+        result["i_dcl"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_I_DCL)
+        )
+        result["p_bat"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_P_BAT)
+        )
+        result["p_dcl"] = _sanitize_rscp_value(
+            rscpFindTagIndex(req, RscpTag.DCDC_P_DCL)
+        )
+        return result
 
-        if not isinstance(batteries_config, list) or len(batteries_config) == 0:
-            # No batteries configured, return empty list
-            return []
+    @e3dc_call
+    def get_battery_cell_voltage_range(
+        self, bat_index: int = 0, retries: int = 3
+    ) -> dict[str, Any]:
+        """Get min/max cell voltages for the given battery pack index."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.BAT_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.BAT_INDEX, RscpType.Uint16, bat_index),
+                    (RscpTag.BAT_REQ_MAX_DCB_CELL_VOLTAGE, RscpType.NoneType, None),
+                    (RscpTag.BAT_REQ_MIN_DCB_CELL_VOLTAGE, RscpType.NoneType, None),
+                ],
+            ),
+            retries=retries,
+            keepAlive=True,
+        )
+        return {
+            "max_cell_voltage": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.BAT_MAX_DCB_CELL_VOLTAGE)
+            ),
+            "min_cell_voltage": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.BAT_MIN_DCB_CELL_VOLTAGE)
+            ),
+        }
 
-        # Fetch data for each battery pack
-        battery_data_list = []
-        for battery_config in batteries_config:
-            pack_index = battery_config.get("index", 0)
-            pack_data = self.e3dc.get_battery_data(batIndex=pack_index)
-            battery_data_list.append(pack_data)
+    @e3dc_call
+    def get_fs_usage(self, retries: int = 3) -> dict[str, Any]:
+        """Get filesystem usage information."""
+        req = self.e3dc.sendRequest(
+            (RscpTag.INFO_REQ_GET_FS_USAGE, RscpType.NoneType, None),
+            retries=retries,
+            keepAlive=True,
+        )
+        return {
+            "fs_size": rscpFindTagIndex(req, RscpTag.INFO_FS_SIZE),
+            "fs_used": rscpFindTagIndex(req, RscpTag.INFO_FS_USED),
+            "fs_available": rscpFindTagIndex(req, RscpTag.INFO_FS_AVAILABLE),
+            "fs_use_percent": rscpFindTagIndex(req, RscpTag.INFO_FS_USE_PERCENT),
+            "inodes": rscpFindTagIndex(req, RscpTag.INFO_INODES),
+            "inodes_used": rscpFindTagIndex(req, RscpTag.INFO_INODES_USED),
+            "inodes_available": rscpFindTagIndex(req, RscpTag.INFO_INODES_AVAILABLE),
+            "inodes_use_percent": rscpFindTagIndex(
+                req, RscpTag.INFO_INODES_USE_PERCENT
+            ),
+        }
 
-        return battery_data_list
+    @e3dc_call
+    def get_server_online_status(self, retries: int = 3) -> dict[str, Any]:
+        """Get server online and system rebooting status."""
+        online = self.e3dc.sendRequestTag(
+            RscpTag.SRV_REQ_IS_ONLINE, retries=retries, keepAlive=True
+        )
+        rebooting = self.e3dc.sendRequestTag(
+            RscpTag.SYS_REQ_IS_SYSTEM_REBOOTING, retries=retries, keepAlive=True
+        )
+        return {
+            "server_online": online,
+            "system_rebooting": rebooting,
+        }
 
-    def _pvi_phase_power(self, phase_index: int) -> float:
-        """Return the AC power of the E3DC inverter for one phase (0 = L1)."""
+    @e3dc_call
+    def get_update_status(self, retries: int = 3) -> Any:
+        """Get firmware update status."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.UM_REQ_UPDATE_STATUS, retries=retries, keepAlive=True
+        )
+
+    @e3dc_call
+    def get_network_info(self, retries: int = 3) -> dict[str, Any]:
+        """Get the device IP address used for the network info sensor."""
+        return {
+            "ip_address": self.e3dc.sendRequestTag(
+                RscpTag.INFO_REQ_IP_ADDRESS, retries=retries, keepAlive=True
+            )
+        }
+
+    @e3dc_call
+    def get_batteries(self) -> list[dict[str, Any]]:
+        """Return general information about installed batteries."""
+        return self.e3dc.get_batteries(keepAlive=True)
+
+    @e3dc_call
+    def get_battery_data(self, pack_indices: list[int]) -> list[dict[str, Any]]:
+        """Return sensor data for the given battery packs.
+
+        The pack layout comes from get_batteries() and is not scanned again
+        here: the E3DC answers every unused pack index with an error, and pye3dc
+        closes the connection on each of them.
+        """
+        return [
+            self.e3dc.get_battery_data(batIndex=pack_index, keepAlive=True)
+            for pack_index in pack_indices
+        ]
+
+    def _pvi_value(self, req: Any, tag: RscpTag) -> float | None:
+        """Extract a PVI_VALUE float from a tagged response container."""
+        found = rscpFindTag(req, tag)
+        if found is None:
+            return None
+        value = rscpFindTagIndex(found, RscpTag.PVI_VALUE)
+        return None if value is None else float(value)
+
+    def _pvi_phase_metrics(self, phase_index: int) -> dict[str, float | None]:
+        """Return AC power/voltage/current for one inverter phase (0 = L1)."""
         req = self.e3dc.sendRequest(
             (
                 RscpTag.PVI_REQ_DATA,
@@ -402,23 +666,147 @@ class E3DCProxy:
                 [
                     (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
                     (RscpTag.PVI_REQ_AC_POWER, RscpType.Uint16, phase_index),
+                    (RscpTag.PVI_REQ_AC_VOLTAGE, RscpType.Uint16, phase_index),
+                    (RscpTag.PVI_REQ_AC_CURRENT, RscpType.Uint16, phase_index),
                 ],
             ),
             keepAlive=True,
         )
-        found = rscpFindTag(req, RscpTag.PVI_AC_POWER)
-        if found is None:
-            return 0.0
-        value = rscpFindTagIndex(found, RscpTag.PVI_VALUE)
-        return 0.0 if value is None else float(value)
+        return {
+            "power": self._pvi_value(req, RscpTag.PVI_AC_POWER),
+            "voltage": self._pvi_value(req, RscpTag.PVI_AC_VOLTAGE),
+            "current": self._pvi_value(req, RscpTag.PVI_AC_CURRENT),
+        }
+
+    def _pvi_aux_metrics(self) -> dict[str, Any]:
+        """Return AC frequency, modes and PVI temperatures for the first inverter."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.PVI_REQ_AC_FREQUENCY, RscpType.NoneType, None),
+                    (RscpTag.PVI_REQ_SYSTEM_MODE, RscpType.NoneType, None),
+                    (RscpTag.PVI_REQ_POWER_MODE, RscpType.NoneType, None),
+                    (RscpTag.PVI_REQ_TEMPERATURE_COUNT, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        result: dict[str, Any] = {
+            "pvi-frequency": self._pvi_value(req, RscpTag.PVI_AC_FREQUENCY),
+            "pvi-system-mode": rscpFindTagIndex(req, RscpTag.PVI_SYSTEM_MODE),
+            "pvi-power-mode": rscpFindTagIndex(req, RscpTag.PVI_POWER_MODE),
+        }
+        temp_count = rscpFindTagIndex(req, RscpTag.PVI_TEMPERATURE_COUNT)
+        count = int(temp_count or 0)
+        for temp_index in range(count):
+            temp_req = self.e3dc.sendRequest(
+                (
+                    RscpTag.PVI_REQ_DATA,
+                    RscpType.Container,
+                    [
+                        (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                        (RscpTag.PVI_REQ_TEMPERATURE, RscpType.Uint16, temp_index),
+                    ],
+                ),
+                keepAlive=True,
+            )
+            # 1-based sensor numbers for entity keys.
+            result[f"pvi-temperature-{temp_index + 1}"] = self._pvi_value(
+                temp_req, RscpTag.PVI_TEMPERATURE
+            )
+        return result
+
+    @e3dc_call
+    def get_pvi_temperature_count(self) -> int:
+        """Return number of PVI temperature sensors on the first inverter."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.PVI_REQ_TEMPERATURE_COUNT, RscpType.NoneType, None),
+                ],
+            ),
+            keepAlive=True,
+        )
+        temp_count = rscpFindTagIndex(req, RscpTag.PVI_TEMPERATURE_COUNT)
+        return int(temp_count or 0)
+
+    def _pvi_string_metrics(self, string_index: int) -> dict[str, float | None]:
+        """Return DC power/voltage/current/energy for one PV string (0 = first)."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, 0),
+                    (RscpTag.PVI_REQ_DC_POWER, RscpType.Uint16, string_index),
+                    (RscpTag.PVI_REQ_DC_VOLTAGE, RscpType.Uint16, string_index),
+                    (RscpTag.PVI_REQ_DC_CURRENT, RscpType.Uint16, string_index),
+                    (
+                        RscpTag.PVI_REQ_DC_STRING_ENERGY_ALL,
+                        RscpType.Uint16,
+                        string_index,
+                    ),
+                ],
+            ),
+            keepAlive=True,
+        )
+
+        def _value(tag: RscpTag, digits: int) -> float | None:
+            found = rscpFindTag(req, tag)
+            if found is None:
+                return None
+            value = rscpFindTagIndex(found, RscpTag.PVI_VALUE)
+            if value is None:
+                return None
+            # Round float32 RSCP noise so history/automations stay clean
+            # (UI already uses suggested_display_precision).
+            return round(float(value), digits)
+
+        return {
+            "power": _value(RscpTag.PVI_DC_POWER, 0),
+            "voltage": _value(RscpTag.PVI_DC_VOLTAGE, 1),
+            "current": _value(RscpTag.PVI_DC_CURRENT, 2),
+            "energy": _value(RscpTag.PVI_DC_STRING_ENERGY_ALL, 0),
+        }
+
+    def pvi_string_count(self) -> int:
+        """Return DC string count of the first PVI (0 if unknown).
+
+        Uses the value stored by :meth:`get_pvis`, which prefers max DC
+        string count over used-string count (#413).
+        """
+        pvis = getattr(self.e3dc, "pvis", None) or []
+        if not pvis:
+            return 0
+        return int(pvis[0].get("strings") or 0)
+
+    @e3dc_call
+    def get_pvi_strings_data(self) -> dict[str, Any]:
+        """Poll DC metrics for each PV string/tracker on the first PVI."""
+        result: dict[str, Any] = {}
+        for string_index in range(self.pvi_string_count()):
+            metrics = self._pvi_string_metrics(string_index)
+            # 1-based string numbers for entity keys (String 1 / String 2).
+            prefix = f"pvi-string-{string_index + 1}"
+            for metric, value in metrics.items():
+                result[f"{prefix}-{metric}"] = value
+        return result
 
     @e3dc_call
     def get_powermeters_data(self) -> dict[str, Any]:
-        """Poll all powermeters and derive per-phase grid, inverter and house power."""
+        """Poll powermeters and derive per-phase grid/inverter/house metrics."""
         data = self.e3dc.get_powermeters_data(keepAlive=True)
         result: dict[str, Any] = {}
         phases = ("L1", "L2", "L3")
         grid = dict.fromkeys(phases, 0.0)
+        grid_energy: dict[str, float | None] = dict.fromkeys(phases)
+        grid_voltage: dict[str, float | None] = dict.fromkeys(phases)
         additional = dict.fromkeys(phases, 0.0)
 
         # Process and aggregate the data for each found powermeter
@@ -430,32 +818,69 @@ class E3DCProxy:
 
                 sign = -1 if config["negate-measure"] else 1
                 power = {phase: sign * meter["power"][phase] for phase in phases}
+                energy = meter.get("energy") or {}
 
                 if meter["type"] == PowermeterType.PM_TYPE_ROOT.value:
                     grid = power
+                    for phase in phases:
+                        raw = energy.get(phase)
+                        grid_energy[phase] = None if raw is None else float(raw)
+                    voltage = meter.get("voltage") or {}
+                    for phase in phases:
+                        raw = voltage.get(phase)
+                        grid_voltage[phase] = None if raw is None else float(raw)
                     continue
 
                 result[config["key"]] = sum(power.values())
                 # TODO: Store the total key in the config as well.
                 result[config["key"] + "-total"] = sign * sum(
-                    meter["energy"][phase] for phase in phases
+                    float(energy.get(phase) or 0) for phase in phases
                 )
+                voltage = meter.get("voltage") or {}
                 for phase in phases:
                     additional[phase] += power[phase]
+                    raw = energy.get(phase)
+                    key = phase.lower()
+                    result[f"{config['key']}-{key}"] = power[phase]
+                    raw_voltage = voltage.get(phase)
+                    result[f"{config['key']}-voltage-{key}"] = (
+                        None if raw_voltage is None else float(raw_voltage)
+                    )
+                    result[f"{config['key']}-energy-{key}"] = (
+                        None if raw is None else sign * float(raw)
+                    )
 
         for index, phase in enumerate(phases):
-            pvi = self._pvi_phase_power(index)
+            metrics = self._pvi_phase_metrics(index)
             key = phase.lower()
+            power = metrics["power"]
+            pvi_power = 0.0 if power is None else power
             result[f"grid-{key}"] = grid[phase]
-            result[f"pvi-{key}"] = pvi
-            result[f"house-{key}"] = pvi + grid[phase] + additional[phase]
+            result[f"grid-energy-{key}"] = grid_energy[phase]
+            result[f"grid-voltage-{key}"] = grid_voltage[phase]
+            result[f"pvi-{key}"] = pvi_power
+            result[f"pvi-voltage-{key}"] = metrics["voltage"]
+            result[f"pvi-current-{key}"] = metrics["current"]
+            result[f"house-{key}"] = pvi_power + grid[phase] + additional[phase]
 
+        result.update(self._pvi_aux_metrics())
         return result
 
     @e3dc_call
     def get_software_version(self) -> str:
         """Return the current software version of the E3DC."""
         return self.e3dc.sendRequestTag(RscpTag.INFO_REQ_SW_RELEASE, keepAlive=True)
+
+    @e3dc_call
+    def get_emergency_power_status(self) -> dict[str, Any]:
+        """Return EMS emergency power status (Modbus register 40084 equivalent)."""
+        status = self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_EMERGENCY_POWER_STATUS, keepAlive=True
+        )
+        return {
+            "emergency-power-status": status,
+            "emergency-power-numeric-status": status,
+        }
 
     @e3dc_call
     def get_sgready_state(self) -> dict[str, Any]:
@@ -762,34 +1187,65 @@ class E3DCProxy:
         self.e3dc.set_weather_regulated_charge(enabled, True)
 
     @e3dc_call
+    def set_emergency_power_reserve(self, energy_wh: int) -> dict[str, Any]:
+        """Set the emergency power reserve in Wh.
+
+        The E3DC answers with a SE_EP_RESERVE container holding the new reserve,
+        but without the maximum.
+
+        Raises:
+            HomeAssistantError: If the E3DC does not report the reserve back.
+
+        """
+        _LOGGER.debug("Setting emergency power reserve to %s Wh", energy_wh)
+        data = self.e3dc.sendRequest(
+            (
+                RscpTag.SE_REQ_SET_EP_RESERVE,
+                RscpType.Container,
+                [
+                    (RscpTag.SE_PARAM_INDEX, RscpType.Uint32, 0),
+                    (RscpTag.SE_PARAM_EP_RESERVE_W, RscpType.Float32, float(energy_wh)),
+                ],
+            ),
+            keepAlive=True,
+        )
+        result = self._parse_emergency_power_reserve(data)
+        if result["energy"] is None:
+            raise HomeAssistantError(f"Failed to set emergency power reserve: {data}")
+        return result
+
+    @e3dc_call
     def get_power_mode(self) -> int:
         """Load the E3DC power mode."""
         data = self.e3dc.sendRequestTag(RscpTag.EMS_REQ_MODE, keepAlive=True)
         return data
 
     @e3dc_call
-    def set_power_mode(self, mode: int = 0, value: int = 0) -> int:
-        """Set the E3DC power mode and value."""
-        data = self.e3dc.sendRequest(
-            (
-                RscpTag.EMS_REQ_SET_POWER,
-                RscpType.Container,
-                [
-                    (
-                        RscpTag.EMS_REQ_SET_POWER_MODE,
-                        RscpType.UChar8,
-                        mode if mode is not None else 0,
-                    ),
-                    (
-                        RscpTag.EMS_REQ_SET_POWER_VALUE,
-                        RscpType.Int32,
-                        value if value is not None else 0,
-                    ),
-                ],
-            ),
-            keepAlive=True,
+    def set_power_mode(self, mode: int = 0, value: int = 0, retries: int = 3) -> int:
+        """Set the E3DC power mode and value.
+
+        ``retries`` is passed to pye3dc, which retries immediately. A rejection
+        with RSCP_ERR_ALREADY_IN_USE is raised as E3DCAlreadyInUseError, so the
+        caller can retry with a delay.
+        """
+        request = (
+            RscpTag.EMS_REQ_SET_POWER,
+            RscpType.Container,
+            [
+                (
+                    RscpTag.EMS_REQ_SET_POWER_MODE,
+                    RscpType.UChar8,
+                    mode if mode is not None else 0,
+                ),
+                (
+                    RscpTag.EMS_REQ_SET_POWER_VALUE,
+                    RscpType.Int32,
+                    value if value is not None else 0,
+                ),
+            ],
         )
 
+        data = self.e3dc.sendRequest(request, retries=retries, keepAlive=True)
         return rscpFindTag(data, RscpTag.EMS_SET_POWER)[2]
 
     @e3dc_call

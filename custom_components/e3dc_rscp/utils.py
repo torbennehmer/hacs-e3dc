@@ -1,6 +1,7 @@
 """Utility functions for E3DC RSCP integration."""
 
 import logging
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -42,8 +43,22 @@ def as_float_or_none(value: Any | None) -> float | None:
         return None
 
 
+def finite_float_or_none(value: Any | None) -> float | None:
+    """Return value as float, or None if missing or not finite (NaN/inf).
+
+    The E3DC can report NaN for DB statistics, e.g. right after production starts.
+    Home Assistant rejects non-finite states on numeric sensors.
+    """
+    number = as_float_or_none(value)
+    if number is None or not math.isfinite(number):
+        return None
+    return number
+
+
 def async_register_device(
-    hass: HomeAssistant, config_entry_id: str, device_info: Mapping[str, Any]
+    hass: HomeAssistant,
+    config_entry_id: str,
+    device_info: dr.DeviceInfo | Mapping[str, Any],
 ) -> str:
     """Explicitly register a device and return its device registry id.
 
@@ -51,9 +66,13 @@ def async_register_device(
     wallboxes and battery packs, a battery pack for its modules) before the
     entity platform would otherwise create them implicitly.
     """
+    # Since HA 2026.12 DeviceInfo is a dataclass and unpacking it is deprecated.
+    fields = (
+        dict(device_info) if isinstance(device_info, Mapping) else device_info.as_dict()
+    )
     device_registry = dr.async_get(hass)
     entry = device_registry.async_get_or_create(
-        config_entry_id=config_entry_id, **device_info
+        config_entry_id=config_entry_id, **fields
     )
     return entry.id
 

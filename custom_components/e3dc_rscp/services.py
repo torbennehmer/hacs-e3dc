@@ -181,10 +181,7 @@ def _resolve_wallbox_id(hass: HomeAssistant, devid: str) -> int | None:
             f"{SERVICE_SET_WALLBOX_MAX_CHARGE_CURRENT}: Unkown device ID {devid}."
         )
     for wallbox in coordinator.wallboxes:
-        if (
-            list(wallbox["deviceInfo"]["identifiers"])[0][1]
-            == list(dev.identifiers)[0][1]
-        ):
+        if wallbox["key"] == list(dev.identifiers)[0][1]:
             return wallbox["index"]
 
     raise HomeAssistantError(

@@ -30,6 +30,19 @@ class E3DCBinarySensorEntityDescription(BinarySensorEntityDescription):
     off_icon: str | None = None
 
 
+_CAPABILITY_BINARY_SENSOR_KEYS: dict[str, tuple[str, ...]] = {
+    "sys_server": ("sys-server-online", "sys-system-rebooting"),
+}
+
+
+def _capability_allows(coordinator: E3DCCoordinator, key: str) -> bool:
+    """Return True if the binary sensor key's capability (if any) is supported."""
+    for capability, keys in _CAPABILITY_BINARY_SENSOR_KEYS.items():
+        if key in keys:
+            return coordinator.has_capability(capability)
+    return True
+
+
 SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
     # DIAGNOSTIC SENSORS
     E3DCBinarySensorEntityDescription(
@@ -169,7 +182,6 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
         device_class=BinarySensorDeviceClass.PROBLEM,
         on_icon="mdi:solar-power-variant-outline",
         off_icon="mdi:solar-power-variant",
-        entity_registry_enabled_default=False,
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     E3DCBinarySensorEntityDescription(
@@ -202,7 +214,6 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
         translation_key="system-rescue-battery-enabled",
         on_icon="mdi:battery-heart-variant",
         off_icon="mdi:battery-heart-outline",
-        entity_registry_enabled_default=False,
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
     E3DCBinarySensorEntityDescription(
@@ -240,6 +251,24 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
         entity_registry_enabled_default=False,
         entity_category=EntityCategory.DIAGNOSTIC,
     ),
+    # ── System info binary sensors ───────────────────────────────────
+    E3DCBinarySensorEntityDescription(
+        key="sys-server-online",
+        translation_key="sys-server-online",
+        entity_registry_enabled_default=False,
+        device_class=BinarySensorDeviceClass.CONNECTIVITY,
+        on_icon="mdi:server",
+        off_icon="mdi:server-off",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    E3DCBinarySensorEntityDescription(
+        key="sys-system-rebooting",
+        translation_key="sys-system-rebooting",
+        entity_registry_enabled_default=False,
+        on_icon="mdi:restart-alert",
+        off_icon="mdi:restart",
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
 )
 
 
@@ -252,20 +281,13 @@ async def async_setup_entry(
     entities: list[E3DCBinarySensor] = [
         E3DCBinarySensor(coordinator, description, entry.unique_id)
         for description in SENSOR_DESCRIPTIONS
+        if _capability_allows(coordinator, description.key)
     ]
 
     for wallbox in coordinator.wallboxes:
         # Get the UID & Key for the given wallbox
         device_info = wallbox["deviceInfo"]
-        identifiers = device_info.get("identifiers")
-        if not identifiers:
-            _LOGGER.warning(
-                "Wallbox deviceInfo has no identifiers, skipping wallbox %s (key: %s)",
-                wallbox["index"],
-                wallbox["key"],
-            )
-            continue
-        unique_id = next(iter(identifiers))[1]
+        unique_id = wallbox["key"]
         wallbox_key = wallbox["key"]
 
         wallbox_sun_mode_description = E3DCBinarySensorEntityDescription(

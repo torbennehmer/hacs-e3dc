@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import copy
+from functools import partial
 import logging
 import re
 from traceback import format_exception
@@ -21,6 +23,10 @@ from .e3dc_proxy import E3DCProxy
 _LOGGER = logging.getLogger(__name__)
 
 _redact_regex = re.compile("(system-mac|macAddress|serial)", re.IGNORECASE)
+_network_redact_regex = re.compile(
+    r"(ip[-_]?address|subnet[-_]?mask|gateway|dns|dhcp[-_]?status|^host$)",
+    re.IGNORECASE,
+)
 
 
 async def async_get_config_entry_diagnostics(
@@ -46,8 +52,9 @@ class _DiagnosticsDumper:
         self.result: dict[str, Any] = {}
 
     def create_dump(self) -> None:
-        """Create the dump data and redact pricate data, central call-in point."""
+        """Create the dump data and redact private data, central call-in point."""
         self._collect_data()
+        self.result = copy.deepcopy(self.result)
         self._redact_private_information(self.result)
 
     def get_dump(self) -> dict[str, Any]:
@@ -60,6 +67,9 @@ class _DiagnosticsDumper:
             "current_data": self.coordinator.data,
             "get_system_info": self._query_data_for_dump(self.e3dc.get_system_info),
             "get_system_status": self._query_data_for_dump(self.e3dc.get_system_status),
+            "get_emergency_power_status": self._query_data_for_dump(
+                self.proxy.get_emergency_power_status
+            ),
             "get_powermeters": self._query_data_for_dump(self.e3dc.get_powermeters),
             "e3dc_config": self.proxy.e3dc_config,
             "poll": self._query_data_for_dump(self.e3dc.poll),
@@ -111,6 +121,29 @@ class _DiagnosticsDumper:
             "EMS_REQ_IP_REMOTE_CONTROL": self._query_data_for_dump(
                 self.proxy.get_remote_control_ip
             ),
+            "capabilities": self.coordinator.capabilities,
+            "SE_REQ_EP_RESERVE": self._query_data_for_dump(
+                lambda: self.e3dc.sendRequest(
+                    (RscpTag.SE_REQ_EP_RESERVE, RscpType.NoneType, None),
+                    keepAlive=True,
+                )
+            ),
+            "get_dcdc_count": self._query_data_for_dump(
+                partial(self.proxy.get_dcdc_count, retries=0)
+            ),
+            "get_dcdc_data": {
+                index: self._query_data_for_dump(
+                    partial(self.proxy.get_dcdc_data, index, retries=0)
+                )
+                for index in self.coordinator.dcdc_indices
+            },
+            # Empty unless battery devices are enabled, like the polling itself.
+            "get_battery_cell_voltage_range": {
+                index: self._query_data_for_dump(
+                    partial(self.proxy.get_battery_cell_voltage_range, index, retries=0)
+                )
+                for index in self.coordinator.battery_indices
+            },
         }
 
     def _query_data_for_dump(self, call: Callable[[], Any]) -> Any:
@@ -128,10 +161,9 @@ class _DiagnosticsDumper:
             for key, value in (
                 data.items() if isinstance(data, dict) else enumerate(data)
             ):
-                if (
-                    isinstance(value, str)
-                    and isinstance(key, str)
-                    and _redact_regex.search(key) is not None
-                ):
-                    data[key] = f"{value[:3]}<redacted>"
+                if isinstance(value, str) and isinstance(key, str):
+                    if _network_redact_regex.search(key) is not None:
+                        data[key] = "<redacted>"
+                    elif _redact_regex.search(key) is not None:
+                        data[key] = f"{value[:3]}<redacted>"
                 self._redact_private_information(value)

@@ -52,7 +52,6 @@ SWITCHES: Final[tuple[E3DCSwitchEntityDescription, ...]] = (
         async_turn_off_action=lambda coordinator: coordinator.async_set_powersave(
             False
         ),
-        entity_registry_enabled_default=False,
     ),
     E3DCSwitchEntityDescription(
         key="pset-weatherregulationenabled",
@@ -141,7 +140,7 @@ async def async_setup_entry(
 
     for wallbox in coordinator.wallboxes:
         # Get the UID & Key for the given wallbox
-        unique_id = list(wallbox["deviceInfo"]["identifiers"])[0][1]
+        unique_id = wallbox["key"]
         wallbox_key = wallbox["key"]
 
         wallbox_sun_mode_description = E3DCSwitchEntityDescription(

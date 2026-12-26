@@ -43,6 +43,7 @@ code.
   - [Initate manual battery charging](#initate-manual-battery-charging)
   - [Set maximum wallbox charging current](#set-maximum-wallbox-charging-current)
   - [Set power mode](#set-power-mode)
+- [Emergency power reserve](#emergency-power-reserve)
 - [Optional Battery Pack and Module Devices](#optional-battery-pack-and-module-devices)
 - [Saved error history](#saved-error-history)
 - [Upstream source](#upstream-source)
@@ -188,6 +189,51 @@ Currently, the following features of pye3dc are not supported:
 
 - Web Connections
 
+## Available Entities (Monitoring)
+
+Optional monitoring entities are probed once at startup using RSCP capability
+probes and only created when the connected E3DC model supports the feature.
+New diagnostic/monitoring entities are disabled by default to keep recorder
+load down.
+
+### System Info Extended
+
+Network configuration is read once during startup and not polled again.
+Server/reboot, filesystem usage and update status are polled every 5 minutes.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Filesystem usage | % | no | Storage space used |
+| Filesystem size | — | no | Total filesystem size |
+| IP address | — | no | Device IP address |
+| Update status | — | no | Firmware update status |
+| Server online | — | no | E3DC portal connection status (binary sensor) |
+| System rebooting | — | no | Whether a reboot is in progress (binary sensor) |
+
+### DC/DC Converter
+
+All DC/DC converter sensors are diagnostic entities and are disabled by default.
+Indices are discovered from the device and polled every 60 seconds.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| DC/DC converter battery voltage | V | no | Battery-side voltage |
+| DC/DC converter DC link voltage | V | no | DC link (intermediate circuit) voltage |
+| DC/DC converter battery current | A | no | Battery-side current |
+| DC/DC converter DC link current | A | no | DC link current |
+| DC/DC converter battery power | W | no | Battery-side power |
+| DC/DC converter DC link power | W | no | DC link power |
+
+### Battery Extended
+
+Cell voltages are polled every 60 seconds for every discovered battery pack.
+All sensors are diagnostic entities and disabled by default.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Max cell voltage | V | no | Highest individual cell voltage |
+| Min cell voltage | V | no | Lowest individual cell voltage |
+
 ## Actions
 
 The integration currently provides these actions to initiate more complex
@@ -266,6 +312,19 @@ different modes available:
 
 Charge and discharge modes need `power` to be set in Watts.
 
+## Emergency power reserve
+
+If your E3DC reports an emergency power reserve, the integration adds the number
+entity *Emergency power reserve*. It shows the reserve in Wh, the same value the
+E3DC displays in kWh, and changing it sets the reserve on the unit. The upper
+limit is the largest reserve the E3DC accepts, which it reports itself. If it
+does not, the installed battery capacity is used, or 100 kWh if that is not
+plausible either. The reserve is read once per minute.
+
+**Be aware:** if the new reserve is larger than the energy currently stored in
+the battery, the E3DC charges the battery from the grid right away until the
+reserve is filled.
+
 ## Optional Battery Pack and Module Devices
 
 The integration offers an option to create devices for the battery packs and battery modules. When enabled in the integration settings, additional devices will be created for each detected battery pack and module. These devices provide detailed diagnostic information about the state and health of your E3DC battery system.
@@ -274,13 +333,13 @@ Notes:
 - on some E3DCs some Names of Batteries and Serial Numbers are reported back as "TODO". This is not an error of the integration.
 
 - The following battery pack sensors are calculated by this integration based on raw values from the E3DC energy management system:
-  - **Design Energy**: Calculated as `(design capacity × (DCB count × design voltage)) / 1000` in kWh
-  - **Full Energy**: Calculated as `(full charge capacity × (DCB count × design voltage)) / 1000` in kWh
+  - **Design Energy**: Calculated as `(design capacity × design voltage) / 1000` in kWh
+  - **Full Energy**: Calculated as `(full charge capacity × design voltage) / 1000` in kWh
   - **Remaining Energy**: Calculated as `(remaining capacity × module voltage) / 1000` in kWh
   - **Usable Remaining Energy**: Calculated as `(usable remaining capacity × module voltage) / 1000` in kWh
   - **State of Health**: Calculated as `(full charge capacity / design capacity) × 100` as percentage
 
-- **Battery Module State of Health (SoH)**: The integration always calculates SoH from capacities using the formula `(full charge capacity / design capacity) × 100`. Some E3DC systems also report their own SoH value, which may differ from the calculated value. If your E3DC system provides device-reported SoH values, an additional diagnostic sensor "State of health (device-reported)" will be created (disabled by default) for comparison and debugging purposes. This sensor is only created for battery modules where the E3DC system actually provides a SoH value. The calculated SoH is used as the primary sensor for consistency and accuracy across all E3DC systems.
+- **Battery Module State of Health (SoH)**: The integration always calculates SoH from capacities using the formula `(full charge capacity / design capacity) × 100`. Some E3DC systems also report their own SoH value, which may differ from the calculated value. If your E3DC system provides device-reported SoH values, an additional diagnostic sensor "State of health (device-reported)" will be created for comparison and debugging purposes. This sensor is only created for battery modules where the E3DC system actually provides a SoH value. The calculated SoH is used as the primary sensor for consistency and accuracy across all E3DC systems.
 
 - due to the various possible configurations of batteries (different E3DC devices, different amount of battery packs and modules, farming setups, etc.), not all scenarios couldn't be tested. In case your setup is not represented correctly, open an issue including a diagnostic dump.
 
