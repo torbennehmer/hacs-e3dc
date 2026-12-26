@@ -13,6 +13,7 @@ from e3dc._rscpLib import rscpFindTag, rscpFindTagIndex
 from e3dc._rscpTags import RscpTag, RscpType, PowermeterType, RscpError
 from e3dc._e3dc_rscp_local import DEFAULT_PORT as RSCP_PORT, CommunicationError
 
+from homeassistant.components.sensor import SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME, CONF_PORT
 from homeassistant.core import HomeAssistant
@@ -154,6 +155,10 @@ class E3DCProxy:
         self._password: str
         self._rscpkey: str
         self._port: int
+        # Last accepted energy counter per key and number of consecutive
+        # rejected drops, see _guard_energy_counter.
+        self._energy_last: dict[str, float] = {}
+        self._energy_drops: dict[str, int] = {}
 
         if isinstance(_config, ConfigEntry):
             self._host = self._config.data.get(CONF_HOST)
@@ -708,6 +713,43 @@ class E3DCProxy:
                 result[f"{prefix}-{metric}"] = value
         return result
 
+    # Number of consecutive polls a lower counter value must persist before
+    # it is accepted as a genuine counter reset (about 2 minutes at 10 s).
+    ENERGY_DROP_TOLERANCE = 12
+
+    def _guard_energy_counter(self, key: str, value: float | None) -> float | None:
+        """Suppress implausible readings of an increasing energy counter.
+
+        The E3DC sometimes reports 0 (or a too low value) for the energy
+        counters of additional powermeters, typically on the first poll after
+        a reconnect. With state class total_increasing, Home Assistant treats
+        such a dip as a meter reset and books the whole counter again as
+        consumption. Return None (unknown) for 0 and for short-lived drops,
+        so the recorder ignores them; accept a lower value only once it
+        persists, as a real counter reset would.
+        """
+        if value is None:
+            return None
+        if value == 0:
+            return None
+        last = self._energy_last.get(key)
+        if last is not None and value < last - 0.5:
+            drops = self._energy_drops.get(key, 0) + 1
+            self._energy_drops[key] = drops
+            if drops < self.ENERGY_DROP_TOLERANCE:
+                _LOGGER.debug(
+                    "Ignoring energy counter drop for %s: %s -> %s (%s/%s)",
+                    key, last, value, drops, self.ENERGY_DROP_TOLERANCE,
+                )
+                return None
+            _LOGGER.warning(
+                "Energy counter %s stayed lower (%s -> %s), accepting as reset",
+                key, last, value,
+            )
+        self._energy_drops[key] = 0
+        self._energy_last[key] = value
+        return value
+
     @e3dc_call
     def get_powermeters_data(self) -> dict[str, Any]:
         """Poll powermeters and derive per-phase grid/inverter/house metrics."""
@@ -742,10 +784,22 @@ class E3DCProxy:
                     continue
 
                 result[config["key"]] = sum(power.values())
-                # TODO: Store the total key in the config as well.
-                result[config["key"] + "-total"] = sign * sum(
-                    float(energy.get(phase) or 0) for phase in phases
+                increasing = (
+                    config.get("total-state-class")
+                    == SensorStateClass.TOTAL_INCREASING
                 )
+                # TODO: Store the total key in the config as well.
+                raw_phases = [energy.get(phase) for phase in phases]
+                if any(raw is None for raw in raw_phases):
+                    # A partial reading would make the total jump.
+                    total = None
+                else:
+                    total = sign * sum(float(raw) for raw in raw_phases)
+                if increasing:
+                    total = self._guard_energy_counter(
+                        config["key"] + "-total", total
+                    )
+                result[config["key"] + "-total"] = total
                 voltage = meter.get("voltage") or {}
                 for phase in phases:
                     additional[phase] += power[phase]
@@ -756,9 +810,12 @@ class E3DCProxy:
                     result[f"{config['key']}-voltage-{key}"] = (
                         None if raw_voltage is None else float(raw_voltage)
                     )
-                    result[f"{config['key']}-energy-{key}"] = (
-                        None if raw is None else sign * float(raw)
-                    )
+                    phase_energy = None if raw is None else sign * float(raw)
+                    if increasing:
+                        phase_energy = self._guard_energy_counter(
+                            f"{config['key']}-energy-{key}", phase_energy
+                        )
+                    result[f"{config['key']}-energy-{key}"] = phase_energy
 
         for index, phase in enumerate(phases):
             metrics = self._pvi_phase_metrics(index)
