@@ -159,6 +159,7 @@ class E3DCProxy:
         # rejected drops, see _guard_energy_counter.
         self._energy_last: dict[str, float] = {}
         self._energy_drops: dict[str, int] = {}
+        self._energy_zero_polls: dict[str, int] = {}
 
         if isinstance(_config, ConfigEntry):
             self._host = self._config.data.get(CONF_HOST)
@@ -713,10 +714,14 @@ class E3DCProxy:
                 result[f"{prefix}-{metric}"] = value
         return result
 
-    # Phase energy readings within this many Wh of zero are treated as
-    # invalid for increasing counters (the E3DC reports 0 or 1 Wh for a
-    # single phase on some polls).
+    # Phase energy readings within this many Wh of zero are suspicious for
+    # increasing counters (the E3DC reports 0 or 1 Wh for a single phase on
+    # some polls).
     ENERGY_PHASE_INVALID_WH = 1.0
+    # Without a previous value (first polls after a restart), a near-zero
+    # phase reading is only accepted once it repeated this many times, so an
+    # unused phase becomes available while a single-poll glitch does not.
+    ENERGY_ZERO_CONFIRM_POLLS = 3
     # A new counter value below this share of the previous one is a reset for
     # Home Assistant's total_increasing state class, so it is guarded.
     ENERGY_RESET_RATIO = 0.9
@@ -760,6 +765,28 @@ class E3DCProxy:
         self._energy_last[key] = value
         return value
 
+    def _guard_phase_energy(self, key: str, value: float | None) -> float | None:
+        """Guard one phase energy counter, including the first polls.
+
+        A near-zero reading right after a restart cannot be compared with a
+        previous value. It is reported as unknown until it repeated
+        ENERGY_ZERO_CONFIRM_POLLS times (an unused phase), so a single-poll
+        glitch never reaches the recorder. All other readings go through
+        _guard_energy_counter.
+        """
+        if value is None:
+            return None
+        if (
+            self._energy_last.get(key) is None
+            and abs(value) <= self.ENERGY_PHASE_INVALID_WH
+        ):
+            polls = self._energy_zero_polls.get(key, 0) + 1
+            self._energy_zero_polls[key] = polls
+            if polls < self.ENERGY_ZERO_CONFIRM_POLLS:
+                return None
+        self._energy_zero_polls[key] = 0
+        return self._guard_energy_counter(key, value)
+
     @e3dc_call
     def get_powermeters_data(self) -> dict[str, Any]:
         """Poll powermeters and derive per-phase grid/inverter/house metrics."""
@@ -800,22 +827,20 @@ class E3DCProxy:
                 phase_energy: dict[str, float | None] = {}
                 for phase in phases:
                     raw = energy.get(phase)
-                    value = None if raw is None else float(raw)
-                    if (
-                        increasing
-                        and value is not None
-                        and abs(value) <= self.ENERGY_PHASE_INVALID_WH
-                    ):
-                        value = None
+                    value = None if raw is None else sign * float(raw)
+                    if increasing:
+                        value = self._guard_phase_energy(
+                            f"{config['key']}-energy-{phase.lower()}", value
+                        )
                     phase_energy[phase] = value
                 # TODO: Store the total key in the config as well.
+                # The phases are guarded already, so the total only drops when
+                # a phase reset was accepted. A sum over the remaining phases
+                # would make the total drop, so any unknown phase blocks it.
                 if any(value is None for value in phase_energy.values()):
-                    # A sum over the remaining phases would make the total drop.
                     total = None
                 else:
-                    total = sign * sum(phase_energy.values())
-                if increasing:
-                    total = self._guard_energy_counter(config["key"] + "-total", total)
+                    total = sum(phase_energy.values())
                 result[config["key"] + "-total"] = total
                 voltage = meter.get("voltage") or {}
                 for phase in phases:
@@ -826,13 +851,7 @@ class E3DCProxy:
                     result[f"{config['key']}-voltage-{key}"] = (
                         None if raw_voltage is None else float(raw_voltage)
                     )
-                    value = phase_energy[phase]
-                    value = None if value is None else sign * value
-                    if increasing:
-                        value = self._guard_energy_counter(
-                            f"{config['key']}-energy-{key}", value
-                        )
-                    result[f"{config['key']}-energy-{key}"] = value
+                    result[f"{config['key']}-energy-{key}"] = phase_energy[phase]
 
         for index, phase in enumerate(phases):
             metrics = self._pvi_phase_metrics(index)

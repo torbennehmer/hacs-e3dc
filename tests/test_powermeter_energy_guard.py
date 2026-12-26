@@ -22,6 +22,7 @@ def _make_proxy(
     proxy = E3DCProxy.__new__(E3DCProxy)
     proxy._energy_last = {}
     proxy._energy_drops = {}
+    proxy._energy_zero_polls = {}
     proxy.e3dc = MagicMock()
     proxy.e3dc_config = {
         "powermeters": [
@@ -134,7 +135,7 @@ def test_slow_reverse_flow_is_not_suppressed() -> None:
         if _poll(proxy, energy)[f"{KEY}-total"] is None:
             unknown += 1
     assert unknown == 0
-    assert proxy._energy_drops[f"{KEY}-total"] == 0
+    assert all(drops == 0 for drops in proxy._energy_drops.values())
 
 
 def test_total_state_class_meters_are_not_guarded() -> None:
@@ -144,3 +145,28 @@ def test_total_state_class_meters_are_not_guarded() -> None:
     result = _poll(proxy, {**NORMAL, "L2": 0.0})
     assert result[f"{KEY}-total"] == pytest.approx(18_000_000.0)
     assert result[f"{KEY}-energy-l2"] == pytest.approx(0.0)
+
+
+def test_unused_phase_becomes_available_after_restart() -> None:
+    """A phase that stays at 0 (unused) blocks the total only briefly."""
+    proxy = _make_proxy()
+    unused = {"L1": 9_000_000.0, "L2": 2_000_000.0, "L3": 0.0}
+    results = [
+        _poll(proxy, unused)[f"{KEY}-total"]
+        for _ in range(E3DCProxy.ENERGY_ZERO_CONFIRM_POLLS)
+    ]
+    assert results[:-1] == [None] * (E3DCProxy.ENERGY_ZERO_CONFIRM_POLLS - 1)
+    assert results[-1] == pytest.approx(11_000_000.0)
+
+    result = _poll(proxy, {**unused, "L1": 9_000_010.0})
+    assert result[f"{KEY}-total"] == pytest.approx(11_000_010.0)
+    assert result[f"{KEY}-energy-l3"] == pytest.approx(0.0)
+
+
+def test_single_poll_glitch_after_restart_never_reaches_total() -> None:
+    """A near-zero phase on the first poll is not used, the real value is."""
+    proxy = _make_proxy()
+    assert _poll(proxy, {**NORMAL, "L2": 1.0})[f"{KEY}-total"] is None
+    result = _poll(proxy, NORMAL)
+    assert result[f"{KEY}-total"] == pytest.approx(27_000_000.0)
+    assert result[f"{KEY}-energy-l2"] == pytest.approx(9_000_000.0)
