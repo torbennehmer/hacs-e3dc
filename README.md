@@ -354,6 +354,7 @@ The integration exposes a diagnostic sensor **Saved error history**
 | **State** | Number of stored history entries |
 | **Update interval** | Every 5 minutes |
 | **Default** | Disabled — enable it under the E3DC device entities |
+| **Availability** | Only created if the E3DC answers the request |
 
 ### Attributes
 

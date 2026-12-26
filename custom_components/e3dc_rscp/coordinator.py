@@ -397,6 +397,12 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._process_emergency_power_reserve(result)
             return result
 
+        def _saved_errors() -> Any:
+            # Keep the result, so the sensor has a value right after setup.
+            result = self.proxy.get_saved_errors(retries=0)
+            self._process_saved_errors(result)
+            return result
+
         probes: list[tuple[str, Any]] = [
             ("sys_fs_usage", partial(self.proxy.get_fs_usage, retries=0)),
             ("sys_network", _network_info),
@@ -406,6 +412,7 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ),
             ("sys_update", partial(self.proxy.get_update_status, retries=0)),
             ("emergency_power_reserve", _emergency_power_reserve),
+            ("saved_errors", _saved_errors),
         ]
 
         # Discover battery packs and build per-index probes only when battery
@@ -925,12 +932,14 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # Saved error history changes rarely; poll at most every five minutes.
         # DIAG current issues are intentionally not polled: E3DC returns
         # RSCP_ERR_ACCESS_DENIED for DIAG_REQ_CURRENT_ISSUES at normal user level.
-        if self._next_eh_update < time():
+        if (
+            self.has_capability("saved_errors")
+            and time() >= self._next_eh_update
+            and self._has_enabled_hub_entities(("system-saved-errors",))
+        ):
             _LOGGER.debug("Polling saved error history")
             await self._load_and_process_saved_errors()
             self._next_eh_update = time() + _EH_REFRESH_INTERVAL
-        else:
-            _LOGGER.debug("Skipping saved error history poll.")
 
         return self._mydata
 
@@ -1107,15 +1116,17 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.proxy.get_saved_errors
             )
         except HomeAssistantError as ex:
-            _LOGGER.warning(
-                "Failed to load saved error history, not updating data: %s",
-                ex,
-                exc_info=True,
+            self._log_loader_error(
+                "saved_errors", "Failed to load saved error history", ex
             )
             return
 
-        self._mydata["system-saved-errors"] = request_data["count"]
-        self._mydata["system-saved-errors-list"] = request_data["errors"]
+        self._process_saved_errors(request_data)
+
+    def _process_saved_errors(self, saved_errors: dict[str, Any]) -> None:
+        """Store the saved error history."""
+        self._mydata["system-saved-errors"] = saved_errors["count"]
+        self._mydata["system-saved-errors-list"] = saved_errors["errors"]
 
     async def _load_and_process_powermeters_data(self) -> None:
         """Load and process additional sources to existing data."""

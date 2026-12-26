@@ -86,18 +86,6 @@ def _normalize_rscp_value(value: Any) -> Any:
     return value
 
 
-def _rscp_error_message(data: Any) -> str | None:
-    """Return RSCP error name if ``data`` is an Error response, else None."""
-    if not isinstance(data, tuple) or len(data) < 3:
-        return None
-    type_name = data[1]
-    if type_name in ("Error", RscpType.Error, "Error8", "Error32"):
-        return str(data[2])
-    if isinstance(type_name, str) and type_name.lower().startswith("error"):
-        return str(data[2])
-    return None
-
-
 class ThreadSafeE3DC(E3DC):
     """Thread-safe version of E3DC."""
 
@@ -278,7 +266,7 @@ class E3DCProxy:
         return self.e3dc.get_system_status(keepAlive=True)
 
     @e3dc_call
-    def get_saved_errors(self) -> dict[str, Any]:
+    def get_saved_errors(self, retries: int = 1) -> dict[str, Any]:
         """Load saved error history from E3DC (EH block).
 
         Returns:
@@ -288,17 +276,9 @@ class E3DCProxy:
         """
         data = self.e3dc.sendRequest(
             (RscpTag.EH_REQ_GET_SAVED_ERRORS, RscpType.NoneType, None),
-            retries=1,
+            retries=retries,
             keepAlive=True,
         )
-
-        if error := _rscp_error_message(data):
-            _LOGGER.warning(
-                "EH_REQ_GET_SAVED_ERRORS rejected by E3DC: %s "
-                "(user level may be insufficient)",
-                error,
-            )
-            return {"count": 0, "errors": [], "error": error}
 
         errors: list[dict[str, Any]] = []
         for row in _iter_tagged_children(data, RscpTag.EH_PARAM_ROW):

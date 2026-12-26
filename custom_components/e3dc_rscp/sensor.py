@@ -120,6 +120,7 @@ _CAPABILITY_SENSOR_KEYS: dict[str, tuple[str, ...]] = {
     "sys_fs_usage": ("sys-fs-use-percent", "sys-fs-size"),
     "sys_network": ("sys-ip-address",),
     "sys_update": ("sys-update-status",),
+    "saved_errors": ("system-saved-errors",),
 }
 
 
@@ -1726,7 +1727,7 @@ def _saved_error_attributes(items: list[dict[str, Any]]) -> dict[str, Any]:
         msg = _clean_error_message(str(item.get("msg") or ""))
         source = item.get("source") or "?"
         when = _format_error_time(item.get("time"))
-        cleared = " · behoben" if item.get("cleared") else ""
+        cleared = " · cleared" if item.get("cleared") else ""
         lines.append(f"- **{when}** — {msg} ({source}){cleared}")
         if msg:
             messages.append(msg)
