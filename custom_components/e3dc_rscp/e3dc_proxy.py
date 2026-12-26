@@ -713,38 +713,48 @@ class E3DCProxy:
                 result[f"{prefix}-{metric}"] = value
         return result
 
-    # Number of consecutive polls a lower counter value must persist before
-    # it is accepted as a genuine counter reset (about 2 minutes at 10 s).
+    # Phase energy readings within this many Wh of zero are treated as
+    # invalid for increasing counters (the E3DC reports 0 or 1 Wh for a
+    # single phase on some polls).
+    ENERGY_PHASE_INVALID_WH = 1.0
+    # A new counter value below this share of the previous one is a reset for
+    # Home Assistant's total_increasing state class, so it is guarded.
+    ENERGY_RESET_RATIO = 0.9
+    # Number of consecutive polls such a drop must persist before it is
+    # accepted as a genuine counter reset (about 2 minutes at 10 s).
     ENERGY_DROP_TOLERANCE = 12
 
     def _guard_energy_counter(self, key: str, value: float | None) -> float | None:
-        """Suppress implausible readings of an increasing energy counter.
+        """Suppress readings that Home Assistant would book as a meter reset.
 
-        The E3DC sometimes reports 0 (or a too low value) for the energy
-        counters of additional powermeters, typically on the first poll after
-        a reconnect. With state class total_increasing, Home Assistant treats
-        such a dip as a meter reset and books the whole counter again as
-        consumption. Return None (unknown) for 0 and for short-lived drops,
-        so the recorder ignores them; accept a lower value only once it
-        persists, as a real counter reset would.
+        For state class total_increasing, Home Assistant treats a value below
+        90 % of the previous one as a meter reset and books the whole counter
+        again as consumption. The E3DC occasionally reports such a dip for a
+        single poll. Report it as unknown instead, which the recorder ignores,
+        and accept a lower value only once it persisted, as a real reset
+        would. Smaller decreases (e.g. slow reverse flow) pass unchanged.
         """
         if value is None:
             return None
-        if value == 0:
-            return None
         last = self._energy_last.get(key)
-        if last is not None and value < last - 0.5:
+        if last is not None and last > 0 and value < last * self.ENERGY_RESET_RATIO:
             drops = self._energy_drops.get(key, 0) + 1
             self._energy_drops[key] = drops
             if drops < self.ENERGY_DROP_TOLERANCE:
                 _LOGGER.debug(
                     "Ignoring energy counter drop for %s: %s -> %s (%s/%s)",
-                    key, last, value, drops, self.ENERGY_DROP_TOLERANCE,
+                    key,
+                    last,
+                    value,
+                    drops,
+                    self.ENERGY_DROP_TOLERANCE,
                 )
                 return None
             _LOGGER.warning(
                 "Energy counter %s stayed lower (%s -> %s), accepting as reset",
-                key, last, value,
+                key,
+                last,
+                value,
             )
         self._energy_drops[key] = 0
         self._energy_last[key] = value
@@ -785,37 +795,44 @@ class E3DCProxy:
 
                 result[config["key"]] = sum(power.values())
                 increasing = (
-                    config.get("total-state-class")
-                    == SensorStateClass.TOTAL_INCREASING
+                    config.get("total-state-class") == SensorStateClass.TOTAL_INCREASING
                 )
+                phase_energy: dict[str, float | None] = {}
+                for phase in phases:
+                    raw = energy.get(phase)
+                    value = None if raw is None else float(raw)
+                    if (
+                        increasing
+                        and value is not None
+                        and abs(value) <= self.ENERGY_PHASE_INVALID_WH
+                    ):
+                        value = None
+                    phase_energy[phase] = value
                 # TODO: Store the total key in the config as well.
-                raw_phases = [energy.get(phase) for phase in phases]
-                if any(raw is None for raw in raw_phases):
-                    # A partial reading would make the total jump.
+                if any(value is None for value in phase_energy.values()):
+                    # A sum over the remaining phases would make the total drop.
                     total = None
                 else:
-                    total = sign * sum(float(raw) for raw in raw_phases)
+                    total = sign * sum(phase_energy.values())
                 if increasing:
-                    total = self._guard_energy_counter(
-                        config["key"] + "-total", total
-                    )
+                    total = self._guard_energy_counter(config["key"] + "-total", total)
                 result[config["key"] + "-total"] = total
                 voltage = meter.get("voltage") or {}
                 for phase in phases:
                     additional[phase] += power[phase]
-                    raw = energy.get(phase)
                     key = phase.lower()
                     result[f"{config['key']}-{key}"] = power[phase]
                     raw_voltage = voltage.get(phase)
                     result[f"{config['key']}-voltage-{key}"] = (
                         None if raw_voltage is None else float(raw_voltage)
                     )
-                    phase_energy = None if raw is None else sign * float(raw)
+                    value = phase_energy[phase]
+                    value = None if value is None else sign * value
                     if increasing:
-                        phase_energy = self._guard_energy_counter(
-                            f"{config['key']}-energy-{key}", phase_energy
+                        value = self._guard_energy_counter(
+                            f"{config['key']}-energy-{key}", value
                         )
-                    result[f"{config['key']}-energy-{key}"] = phase_energy
+                    result[f"{config['key']}-energy-{key}"] = value
 
         for index, phase in enumerate(phases):
             metrics = self._pvi_phase_metrics(index)
