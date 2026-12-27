@@ -568,15 +568,6 @@ class E3DCProxy:
             return None
 
     @e3dc_call
-    def get_peak_shaving_power(self, retries: int = 3) -> Any:
-        """Get peak shaving power limit."""
-        return self.e3dc.sendRequestTag(
-            RscpTag.EMS_REQ_GET_PEAK_SHAVING_POWER,
-            retries=retries,
-            keepAlive=True,
-        )
-
-    @e3dc_call
     def get_used_charge_discharge_limits(self, retries: int = 3) -> dict[str, Any]:
         """Get used charge and discharge limits."""
         return {
