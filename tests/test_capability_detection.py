@@ -584,3 +584,78 @@ async def test_pvi_extended_skips_disabled_entities(coordinator, hass):
     coordinator.proxy.get_pvi_on_grid.assert_not_called()
     coordinator.proxy.get_pvi_apparent_power.assert_not_called()
     coordinator.proxy.get_pvi_ac_energy_all.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass):
+    """EMS loaders are gated per capability and use kebab-case data keys."""
+    coordinator._capabilities.update(
+        {
+            "ems_limits": False,
+            "max_fuse_power": False,
+            "connected_power": False,
+            "ep_delay": False,
+        }
+    )
+    await coordinator._load_and_process_ems_limits()
+    await coordinator._load_and_process_ems_extended()
+    coordinator.proxy.get_used_charge_discharge_limits.assert_not_called()
+
+    coordinator._capabilities.update(
+        {
+            "ems_limits": True,
+            "max_fuse_power": True,
+            "connected_power": True,
+            "ep_delay": True,
+        }
+    )
+    coordinator.proxy.get_used_charge_discharge_limits.return_value = {
+        "used-charge-limit": 1000,
+        "used-discharge-limit": 900,
+    }
+    coordinator.proxy.get_ep_delay.return_value = 10
+    coordinator.proxy.get_max_fuse_power.return_value = 24150
+    coordinator.proxy.get_connected_power.return_value = 7560
+    for key in (
+        "ems-used-charge-limit",
+        "ems-used-discharge-limit",
+        "ems-max-fuse-power",
+        "ems-connected-power",
+        "ems-ep-delay",
+    ):
+        _register_hub_entity(hass, coordinator, "sensor", key, enabled=True)
+
+    await coordinator._load_and_process_ems_limits()
+    await coordinator._load_and_process_ems_extended()
+
+    assert coordinator._mydata["ems-used-charge-limit"] == 1000
+    assert coordinator._mydata["ems-connected-power"] == 7560
+
+
+@pytest.mark.asyncio
+async def test_ems_loaders_skip_disabled_entities(coordinator, hass):
+    """Disabled EMS entities do not trigger RSCP polling."""
+    coordinator._capabilities.update(
+        {
+            "ems_limits": True,
+            "max_fuse_power": True,
+            "connected_power": True,
+            "ep_delay": True,
+        }
+    )
+    for key in (
+        "ems-used-charge-limit",
+        "ems-used-discharge-limit",
+        "ems-max-fuse-power",
+        "ems-connected-power",
+        "ems-ep-delay",
+    ):
+        _register_hub_entity(hass, coordinator, "sensor", key, enabled=False)
+
+    await coordinator._load_and_process_ems_limits()
+    await coordinator._load_and_process_ems_extended()
+
+    coordinator.proxy.get_used_charge_discharge_limits.assert_not_called()
+    coordinator.proxy.get_max_fuse_power.assert_not_called()
+    coordinator.proxy.get_connected_power.assert_not_called()
+    coordinator.proxy.get_ep_delay.assert_not_called()

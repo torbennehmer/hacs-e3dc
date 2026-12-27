@@ -231,3 +231,43 @@ def test_translations_cover_pvi_entities():
         for key in sensor_keys:
             assert key in data["entity"]["sensor"], (path, key)
         assert "pvi-on-grid" in data["entity"]["binary_sensor"]
+
+
+def test_ems_entities_disabled_and_translated():
+    """EMS monitoring entities are disabled by default and translated."""
+    sensors = _descriptions_by_key()
+    for key in (
+        "ems-used-charge-limit",
+        "ems-used-discharge-limit",
+        "ems-max-fuse-power",
+        "ems-connected-power",
+        "ems-ep-delay",
+    ):
+        assert sensors[key].entity_registry_enabled_default is False, key
+        assert "_" not in key
+    binary = {
+        description.key: description
+        for description in binary_sensor_platform.SENSOR_DESCRIPTIONS
+    }
+    assert "ems-generator-state" not in binary
+
+    files = [
+        Path("custom_components/e3dc_rscp/strings.json"),
+        TRANSLATIONS_DIR / "en.json",
+        TRANSLATIONS_DIR / "de.json",
+    ]
+    for path in files:
+        data = json.loads(path.read_text())
+        for key in sensors:
+            if key.startswith("ems-"):
+                assert key in data["entity"]["sensor"], (path, key)
+    en = json.loads((TRANSLATIONS_DIR / "en.json").read_text())
+    de = json.loads((TRANSLATIONS_DIR / "de.json").read_text())
+    assert (
+        en["entity"]["sensor"]["ems-connected-power"]["name"]
+        == "Agreed connection power"
+    )
+    assert (
+        de["entity"]["sensor"]["ems-connected-power"]["name"]
+        == "Vereinbarte Anschlusswirkleistung"
+    )

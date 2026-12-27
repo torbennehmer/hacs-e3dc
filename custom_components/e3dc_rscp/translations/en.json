@@ -327,6 +327,21 @@
             "pvi-ac-energy-l3": {
                 "name": "Inverter {index} energy L3"
             },
+            "ems-used-charge-limit": {
+                "name": "Used charge limit"
+            },
+            "ems-used-discharge-limit": {
+                "name": "Used discharge limit"
+            },
+            "ems-max-fuse-power": {
+                "name": "Maximum fuse power"
+            },
+            "ems-connected-power": {
+                "name": "Agreed connection power"
+            },
+            "ems-ep-delay": {
+                "name": "Emergency power delay"
+            },
             "dcdc-u-bat": {
                 "name": "DC/DC converter {index} battery voltage"
             },

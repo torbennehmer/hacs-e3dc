@@ -407,6 +407,27 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ("emergency_power_reserve", _emergency_power_reserve),
         ]
 
+        probes.extend(
+            [
+                (
+                    "ems_limits",
+                    partial(self.proxy.get_used_charge_discharge_limits, retries=0),
+                ),
+                (
+                    "ep_delay",
+                    partial(self.proxy.get_ep_delay, retries=0),
+                ),
+                (
+                    "max_fuse_power",
+                    partial(self.proxy.get_max_fuse_power, retries=0),
+                ),
+                (
+                    "connected_power",
+                    partial(self.proxy.get_connected_power, retries=0),
+                ),
+            ]
+        )
+
         # Discover PV inverters (already identified during connect).
         pvi_indices: list[int] = []
         if not self._isFarmController:
@@ -933,6 +954,12 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
 
         if slow_due:
+            _LOGGER.debug("Polling EMS limits data")
+            await self._load_and_process_ems_limits()
+
+            _LOGGER.debug("Polling EMS extended settings")
+            await self._load_and_process_ems_extended()
+
             _LOGGER.debug("Polling system info extended data")
             await self._load_and_process_system_info_extended(
                 include_server=True, include_slow=True
@@ -1147,6 +1174,47 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
 
         for key, value in request_data.items():
+            self._mydata[key] = value
+
+    async def _load_and_process_ems_limits(self) -> None:
+        """Load used charge/discharge limits."""
+        if not self.has_capability("ems_limits") or not (
+            self._has_enabled_hub_entities(
+                ("ems-used-charge-limit", "ems-used-discharge-limit")
+            )
+        ):
+            return
+        try:
+            data = await self.hass.async_add_executor_job(
+                self.proxy.get_used_charge_discharge_limits
+            )
+        except HomeAssistantError as ex:
+            self._log_loader_error("ems_limits", "Failed to load EMS limits", ex)
+            return
+        for key, value in data.items():
+            self._mydata[f"ems-{key}"] = value
+
+    async def _load_and_process_ems_extended(self) -> None:
+        """Load slowly changing read-only EMS settings."""
+        readers: tuple[tuple[str, str, Any], ...] = (
+            ("ep_delay", "ems-ep-delay", self.proxy.get_ep_delay),
+            ("max_fuse_power", "ems-max-fuse-power", self.proxy.get_max_fuse_power),
+            (
+                "connected_power",
+                "ems-connected-power",
+                self.proxy.get_connected_power,
+            ),
+        )
+        for capability, key, getter in readers:
+            if not self.has_capability(capability) or not (
+                self._has_enabled_hub_entities((key,))
+            ):
+                continue
+            try:
+                value = await self.hass.async_add_executor_job(getter)
+            except HomeAssistantError as ex:
+                self._log_loader_error(key, f"Failed to load {key}", ex)
+                continue
             self._mydata[key] = value
 
     async def _load_and_process_pvi_extended(

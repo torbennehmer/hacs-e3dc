@@ -327,6 +327,21 @@
             "pvi-ac-energy-l3": {
                 "name": "Wechselrichter {index} Energie L3"
             },
+            "ems-used-charge-limit": {
+                "name": "Aktives Ladelimit"
+            },
+            "ems-used-discharge-limit": {
+                "name": "Aktives Entladelimit"
+            },
+            "ems-max-fuse-power": {
+                "name": "Maximale Absicherungsleistung"
+            },
+            "ems-connected-power": {
+                "name": "Vereinbarte Anschlusswirkleistung"
+            },
+            "ems-ep-delay": {
+                "name": "Notstromverzögerung"
+            },
             "dcdc-u-bat": {
                 "name": "DC/DC-Wandler {index} Batteriespannung"
             },

@@ -416,6 +416,43 @@ class E3DCProxy:
         return outObj
 
     @e3dc_call
+    def get_used_charge_discharge_limits(self, retries: int = 3) -> dict[str, Any]:
+        """Get used charge and discharge limits."""
+        return {
+            "used-charge-limit": self.e3dc.sendRequestTag(
+                RscpTag.EMS_REQ_USED_CHARGE_LIMIT,
+                retries=retries,
+                keepAlive=True,
+            ),
+            "used-discharge-limit": self.e3dc.sendRequestTag(
+                RscpTag.EMS_REQ_USED_DISCHARGE_LIMIT,
+                retries=retries,
+                keepAlive=True,
+            ),
+        }
+
+    @e3dc_call
+    def get_max_fuse_power(self, retries: int = 3) -> Any:
+        """Get maximum fuse power setting."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_MAX_FUSE_POWER, retries=retries, keepAlive=True
+        )
+
+    @e3dc_call
+    def get_ep_delay(self, retries: int = 3) -> Any:
+        """Get the emergency power delay."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_EP_DELAY, retries=retries, keepAlive=True
+        )
+
+    @e3dc_call
+    def get_connected_power(self, retries: int = 3) -> Any:
+        """Get the connected power setting."""
+        return self.e3dc.sendRequestTag(
+            RscpTag.EMS_REQ_GET_CONNECTED_POWER, retries=retries, keepAlive=True
+        )
+
+    @e3dc_call
     def get_pvi_on_grid(self, pvi_index: int = 0, retries: int = 3) -> dict[str, Any]:
         """Get PVI on-grid status for the given inverter."""
         req = self.e3dc.sendRequest(
