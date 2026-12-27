@@ -12,7 +12,7 @@ def _enable_entities(hass, coordinator, keys):
     ent_reg = er.async_get(hass)
     for key in keys:
         ent_reg.async_get_or_create(
-            domain=("binary_sensor" if key == "ems-generator-state" else "sensor"),
+            domain=("binary_sensor" if key == "pvi-0-on-grid" else "sensor"),
             platform="e3dc_rscp",
             unique_id=f"{coordinator.uid}_{key}",
             config_entry=coordinator.config_entry,
@@ -50,7 +50,7 @@ async def test_update_data_respects_medium_and_slow_intervals(
             "sys-fs-use-percent",
             "sys-update-status",
             "ems-used-charge-limit",
-            "ems-generator-state",
+            "pvi-0-on-grid",
             "ems-ep-delay",
         ),
     )
@@ -60,9 +60,8 @@ async def test_update_data_respects_medium_and_slow_intervals(
             "sys_update": True,
             "sys_server": False,
             "ems_limits": True,
-            "generator": True,
+            "pvi_extended:0": True,
             "ep_delay": True,
-            "peak_shaving": False,
             "max_fuse_power": False,
             "connected_power": False,
         }
@@ -74,24 +73,25 @@ async def test_update_data_respects_medium_and_slow_intervals(
     coordinator.proxy.get_used_charge_discharge_limits.return_value = {
         "used-charge-limit": 50
     }
-    coordinator.proxy.get_generator_state.return_value = {"generator_state": 0}
+    coordinator._pvi_indices = [0]
+    coordinator.proxy.get_pvi_on_grid.return_value = {"on_grid": True}
     coordinator.proxy.get_ep_delay.return_value = 10
 
     await coordinator._async_update_data()
     assert coordinator.proxy.get_fs_usage.call_count == 1
     assert coordinator.proxy.get_ep_delay.call_count == 1
-    assert coordinator.proxy.get_generator_state.call_count == 1
+    assert coordinator.proxy.get_pvi_on_grid.call_count == 1
     assert coordinator._next_medium_update > 0
     assert coordinator._next_slow_update > 0
 
     await coordinator._async_update_data()
     assert coordinator.proxy.get_fs_usage.call_count == 1
     assert coordinator.proxy.get_ep_delay.call_count == 1
-    assert coordinator.proxy.get_generator_state.call_count == 1
+    assert coordinator.proxy.get_pvi_on_grid.call_count == 1
 
     coordinator._next_medium_update = 0
     await coordinator._async_update_data()
-    assert coordinator.proxy.get_generator_state.call_count == 2
+    assert coordinator.proxy.get_pvi_on_grid.call_count == 2
     assert coordinator.proxy.get_fs_usage.call_count == 1
 
     coordinator._next_slow_update = 0

@@ -341,7 +341,6 @@ def test_all_new_monitoring_entities_disabled_by_default():
         "sys-update-status",
         "ems-used-charge-limit",
         "ems-used-discharge-limit",
-        "ems-peak-shaving-power",
         "ems-max-fuse-power",
         "ems-connected-power",
         "ems-ep-delay",
@@ -357,7 +356,6 @@ def test_all_new_monitoring_entities_disabled_by_default():
     for key in (
         "sys-server-online",
         "sys-system-rebooting",
-        "ems-generator-state",
     ):
         assert binary[key].entity_registry_enabled_default is False, key
         assert "_" not in key, key

@@ -122,17 +122,16 @@ class TestMonitoringGetters:
         e3dc.sendRequest.return_value = (
             "PVI_REQ_DATA",
             "Container",
-            [
-                ("PVI_ON_GRID", "Bool", True),
-                ("PVI_LAST_ERROR", "CString", "3  [00000000]"),
-            ],
+            [("PVI_ON_GRID", "Bool", True)],
         )
 
         data = proxy.get_pvi_on_grid(2, retries=0)
 
-        assert data == {"on_grid": True, "last_error": "3  [00000000]"}
+        assert data == {"on_grid": True}
         request = e3dc.sendRequest.call_args.args[0]
         assert request[2][0] == (RscpTag.PVI_INDEX, RscpType.Uint16, 2)
+        assert request[2][1] == (RscpTag.PVI_REQ_ON_GRID, RscpType.NoneType, None)
+        assert len(request[2]) == 2
 
     def test_get_pvi_power_and_energy_use_index_and_kebab_keys(self):
         proxy, e3dc = _make_proxy()
@@ -141,9 +140,8 @@ class TestMonitoringGetters:
             "Container",
             [("PVI_AC_APPARENTPOWER", "Container", [("PVI_VALUE", "Float32", 5.5)])],
         )
-        power = proxy.get_pvi_apparent_reactive_power(1, retries=0)
-        assert "apparent-l1" in power
-        assert "reactive-l1" in power
+        power = proxy.get_pvi_apparent_power(1, retries=0)
+        assert power == {"apparent-l1": 5.5, "apparent-l2": 5.5, "apparent-l3": 5.5}
         request = e3dc.sendRequest.call_args.args[0]
         assert request[2][0] == (RscpTag.PVI_INDEX, RscpType.Uint16, 1)
 
@@ -237,11 +235,10 @@ class TestMonitoringGetters:
 
     def test_ems_limits_use_kebab_keys(self):
         proxy, e3dc = _make_proxy()
-        e3dc.sendRequestTag.side_effect = [1000, 900, 1100, 800]
+        e3dc.sendRequestTag.side_effect = [1000, 900]
         data = proxy.get_used_charge_discharge_limits(retries=0)
         assert data == {
             "used-charge-limit": 1000,
             "used-discharge-limit": 900,
-            "bat-charge-limit": 1100,
-            "bat-discharge-limit": 800,
         }
+        assert e3dc.sendRequestTag.call_count == 2
