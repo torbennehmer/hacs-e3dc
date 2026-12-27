@@ -238,9 +238,6 @@
       "pvi-on-grid": {
           "name": "Inverter {index} grid connected"
       },
-      "ems-generator-state": {
-          "name": "Generator active"
-      },
       "sgready-active": {
         "name": "SG Ready active"
       },
@@ -336,14 +333,11 @@
       "ems-used-discharge-limit": {
           "name": "Used discharge limit"
       },
-      "ems-peak-shaving-power": {
-          "name": "Peak shaving power limit"
-      },
       "ems-max-fuse-power": {
           "name": "Maximum fuse power"
       },
       "ems-connected-power": {
-          "name": "Connected power"
+          "name": "Agreed connection power"
       },
       "ems-ep-delay": {
           "name": "Emergency power delay"

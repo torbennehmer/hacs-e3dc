@@ -410,23 +410,6 @@ class E3DCProxy:
         return outObj
 
     @e3dc_call
-    def get_generator_state(self, retries: int = 3) -> dict[str, Any]:
-        """Get generator state."""
-        state = self.e3dc.sendRequestTag(
-            RscpTag.EMS_REQ_GET_GENERATOR_STATE, retries=retries, keepAlive=True
-        )
-        return {"generator_state": state}
-
-    @e3dc_call
-    def get_peak_shaving_power(self, retries: int = 3) -> Any:
-        """Get peak shaving power limit."""
-        return self.e3dc.sendRequestTag(
-            RscpTag.EMS_REQ_GET_PEAK_SHAVING_POWER,
-            retries=retries,
-            keepAlive=True,
-        )
-
-    @e3dc_call
     def get_used_charge_discharge_limits(self, retries: int = 3) -> dict[str, Any]:
         """Get used charge and discharge limits."""
         return {
@@ -437,16 +420,6 @@ class E3DCProxy:
             ),
             "used-discharge-limit": self.e3dc.sendRequestTag(
                 RscpTag.EMS_REQ_USED_DISCHARGE_LIMIT,
-                retries=retries,
-                keepAlive=True,
-            ),
-            "bat-charge-limit": self.e3dc.sendRequestTag(
-                RscpTag.EMS_REQ_BAT_CHARGE_LIMIT,
-                retries=retries,
-                keepAlive=True,
-            ),
-            "bat-discharge-limit": self.e3dc.sendRequestTag(
-                RscpTag.EMS_REQ_BAT_DISCHARGE_LIMIT,
                 retries=retries,
                 keepAlive=True,
             ),

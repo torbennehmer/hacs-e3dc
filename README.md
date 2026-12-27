@@ -251,18 +251,16 @@ grid outage.
 
 ### EMS Extended
 
-EMS monitoring values are gated per capability. Generator state polls every
-60 seconds; used limits and extended settings every 5 minutes.
-All new EMS entities are diagnostic and disabled by default.
+EMS monitoring values are gated per capability. Used limits and extended
+settings poll every 5 minutes. All new EMS entities are diagnostic and
+disabled by default.
 
 | Entity | Unit | Enabled by default | Description |
 |--------|------|--------------------|-------------|
 | Used charge limit | W | no | Currently active charge power limit |
 | Used discharge limit | W | no | Currently active discharge power limit |
-| Generator active | — | no | Generator state (binary sensor) |
-| Peak shaving power limit | W | no | Peak shaving limit (read-only) |
 | Maximum fuse power | W | no | Maximum fuse power setting (read-only) |
-| Connected power | W | no | Connected power setting (read-only) |
+| Agreed connection power | W | no | Agreed active connection power (Vereinbarte Anschlusswirkleistung) |
 | Emergency power delay | s | no | Delay before emergency power activates (read-only) |
 
 `Used charge limit` and `Used discharge limit` (`EMS_USED_CHARGE_LIMIT` /

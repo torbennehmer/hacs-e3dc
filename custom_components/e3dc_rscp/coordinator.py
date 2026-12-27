@@ -414,14 +414,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     partial(self.proxy.get_used_charge_discharge_limits, retries=0),
                 ),
                 (
-                    "generator",
-                    partial(self.proxy.get_generator_state, retries=0),
-                ),
-                (
-                    "peak_shaving",
-                    partial(self.proxy.get_peak_shaving_power, retries=0),
-                ),
-                (
                     "ep_delay",
                     partial(self.proxy.get_ep_delay, retries=0),
                 ),
@@ -961,9 +953,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 include_power=True, include_energy=slow_due
             )
 
-            _LOGGER.debug("Polling generator state")
-            await self._load_and_process_generator_state()
-
         if slow_due:
             _LOGGER.debug("Polling EMS limits data")
             await self._load_and_process_ems_limits()
@@ -1205,29 +1194,9 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for key, value in data.items():
             self._mydata[f"ems-{key}"] = value
 
-    async def _load_and_process_generator_state(self) -> None:
-        """Load generator state."""
-        if not self.has_capability("generator") or not (
-            self._has_enabled_hub_entities(("ems-generator-state",))
-        ):
-            return
-        try:
-            data = await self.hass.async_add_executor_job(
-                self.proxy.get_generator_state
-            )
-        except HomeAssistantError as ex:
-            self._log_loader_error("generator", "Failed to load generator state", ex)
-            return
-        self._mydata["ems-generator-state"] = bool(data.get("generator_state"))
-
     async def _load_and_process_ems_extended(self) -> None:
         """Load slowly changing read-only EMS settings."""
         readers: tuple[tuple[str, str, Any], ...] = (
-            (
-                "peak_shaving",
-                "ems-peak-shaving-power",
-                self.proxy.get_peak_shaving_power,
-            ),
             ("ep_delay", "ems-ep-delay", self.proxy.get_ep_delay),
             ("max_fuse_power", "ems-max-fuse-power", self.proxy.get_max_fuse_power),
             (

@@ -592,24 +592,18 @@ async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass
     coordinator._capabilities.update(
         {
             "ems_limits": False,
-            "generator": False,
-            "peak_shaving": False,
             "max_fuse_power": False,
             "connected_power": False,
             "ep_delay": False,
         }
     )
     await coordinator._load_and_process_ems_limits()
-    await coordinator._load_and_process_generator_state()
     await coordinator._load_and_process_ems_extended()
     coordinator.proxy.get_used_charge_discharge_limits.assert_not_called()
-    coordinator.proxy.get_generator_state.assert_not_called()
 
     coordinator._capabilities.update(
         {
             "ems_limits": True,
-            "generator": True,
-            "peak_shaving": True,
             "max_fuse_power": True,
             "connected_power": True,
             "ep_delay": True,
@@ -619,34 +613,22 @@ async def test_ems_loaders_skip_unsupported_and_load_supported(coordinator, hass
         "used-charge-limit": 1000,
         "used-discharge-limit": 900,
     }
-    coordinator.proxy.get_generator_state.return_value = {"generator_state": 1}
-    coordinator.proxy.get_peak_shaving_power.return_value = 5000
     coordinator.proxy.get_ep_delay.return_value = 10
     coordinator.proxy.get_max_fuse_power.return_value = 24150
     coordinator.proxy.get_connected_power.return_value = 7560
     for key in (
         "ems-used-charge-limit",
         "ems-used-discharge-limit",
-        "ems-generator-state",
-        "ems-peak-shaving-power",
         "ems-max-fuse-power",
         "ems-connected-power",
         "ems-ep-delay",
     ):
-        _register_hub_entity(
-            hass,
-            coordinator,
-            "binary_sensor" if key == "ems-generator-state" else "sensor",
-            key,
-            enabled=True,
-        )
+        _register_hub_entity(hass, coordinator, "sensor", key, enabled=True)
 
     await coordinator._load_and_process_ems_limits()
-    await coordinator._load_and_process_generator_state()
     await coordinator._load_and_process_ems_extended()
 
     assert coordinator._mydata["ems-used-charge-limit"] == 1000
-    assert coordinator._mydata["ems-generator-state"] is True
     assert coordinator._mydata["ems-connected-power"] == 7560
 
 
@@ -656,8 +638,6 @@ async def test_ems_loaders_skip_disabled_entities(coordinator, hass):
     coordinator._capabilities.update(
         {
             "ems_limits": True,
-            "generator": True,
-            "peak_shaving": True,
             "max_fuse_power": True,
             "connected_power": True,
             "ep_delay": True,
@@ -666,27 +646,16 @@ async def test_ems_loaders_skip_disabled_entities(coordinator, hass):
     for key in (
         "ems-used-charge-limit",
         "ems-used-discharge-limit",
-        "ems-generator-state",
-        "ems-peak-shaving-power",
         "ems-max-fuse-power",
         "ems-connected-power",
         "ems-ep-delay",
     ):
-        _register_hub_entity(
-            hass,
-            coordinator,
-            "binary_sensor" if key == "ems-generator-state" else "sensor",
-            key,
-            enabled=False,
-        )
+        _register_hub_entity(hass, coordinator, "sensor", key, enabled=False)
 
     await coordinator._load_and_process_ems_limits()
-    await coordinator._load_and_process_generator_state()
     await coordinator._load_and_process_ems_extended()
 
     coordinator.proxy.get_used_charge_discharge_limits.assert_not_called()
-    coordinator.proxy.get_generator_state.assert_not_called()
-    coordinator.proxy.get_peak_shaving_power.assert_not_called()
     coordinator.proxy.get_max_fuse_power.assert_not_called()
     coordinator.proxy.get_connected_power.assert_not_called()
     coordinator.proxy.get_ep_delay.assert_not_called()

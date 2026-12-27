@@ -238,9 +238,6 @@
             "pvi-on-grid": {
                 "name": "Wechselrichter {index} am Netz"
             },
-            "ems-generator-state": {
-                "name": "Generator aktiv"
-            },
             "sgready-active": {
                 "name": "SG Ready aktiv"
             },
@@ -336,14 +333,11 @@
             "ems-used-discharge-limit": {
                 "name": "Aktives Entladelimit"
             },
-            "ems-peak-shaving-power": {
-                "name": "Peak-Shaving-Leistungslimit"
-            },
             "ems-max-fuse-power": {
                 "name": "Maximale Absicherungsleistung"
             },
             "ems-connected-power": {
-                "name": "Angeschlossene Leistung"
+                "name": "Vereinbarte Anschlusswirkleistung"
             },
             "ems-ep-delay": {
                 "name": "Notstromverzögerung"
