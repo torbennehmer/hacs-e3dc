@@ -223,6 +223,7 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._warned_loaders: set[str] = set()
         self._battery_indices: list[int] = []
         self._dcdc_indices: list[int] = []
+        self._pvi_indices: list[int] = []
 
         # Initialize battery manager
         self.battery_manager = E3DCBatteryManager(
@@ -406,6 +407,30 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ("emergency_power_reserve", _emergency_power_reserve),
         ]
 
+        # Discover PV inverters (already identified during connect).
+        pvi_indices: list[int] = []
+        if not self._isFarmController:
+            config = getattr(self.proxy, "e3dc_config", None)
+            pvis = config.get("pvis") if isinstance(config, dict) else None
+            if isinstance(pvis, list):
+                pvi_indices = sorted(
+                    {
+                        int(entry["index"])
+                        for entry in pvis
+                        if isinstance(entry, dict) and "index" in entry
+                    }
+                )
+            if not pvi_indices:
+                pvi_indices = [0]
+        self._pvi_indices = pvi_indices
+        for idx in pvi_indices:
+            probes.append(
+                (
+                    f"pvi_extended:{idx}",
+                    partial(self.proxy.get_pvi_on_grid, idx, retries=0),
+                )
+            )
+
         # Discover battery packs and build per-index probes only when battery
         # devices are enabled; otherwise keep battery identification skipped.
         battery_indices: list[int] = []
@@ -540,6 +565,11 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Return True if any of the given unique IDs is enabled."""
         enabled = self._enabled_entity_unique_ids()
         return any(unique_id in enabled for unique_id in unique_ids)
+
+    @property
+    def pvi_indices(self) -> list[int]:
+        """Return discovered PV inverter indices."""
+        return list(self._pvi_indices)
 
     @property
     def battery_indices(self) -> list[int]:
@@ -897,6 +927,11 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.debug("Polling battery extended data")
             await self._load_and_process_battery_extended(include_cells=True)
 
+            _LOGGER.debug("Polling PVI extended data")
+            await self._load_and_process_pvi_extended(
+                include_power=True, include_energy=slow_due
+            )
+
         if slow_due:
             _LOGGER.debug("Polling system info extended data")
             await self._load_and_process_system_info_extended(
@@ -1113,6 +1148,68 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         for key, value in request_data.items():
             self._mydata[key] = value
+
+    async def _load_and_process_pvi_extended(
+        self, include_power: bool = True, include_energy: bool = False
+    ) -> None:
+        """Load PVI on-grid status and apparent power."""
+        if self._isFarmController:
+            return
+        for idx in self._pvi_indices:
+            if not self.has_capability(f"pvi_extended:{idx}"):
+                continue
+            if include_power:
+                if self._has_enabled_hub_entities((f"pvi-{idx}-on-grid",)):
+                    try:
+                        on_grid_data = await self.hass.async_add_executor_job(
+                            self.proxy.get_pvi_on_grid, idx
+                        )
+                    except HomeAssistantError as ex:
+                        self._log_loader_error(
+                            f"pvi_on_grid:{idx}",
+                            f"Failed to load PVI {idx} on-grid data",
+                            ex,
+                        )
+                        on_grid_data = None
+                    if on_grid_data is not None:
+                        self._mydata[f"pvi-{idx}-on-grid"] = on_grid_data.get("on_grid")
+
+                power_keys = tuple(
+                    f"pvi-{idx}-apparent-l{phase}" for phase in (1, 2, 3)
+                )
+                if self._has_enabled_hub_entities(power_keys):
+                    try:
+                        power_data = await self.hass.async_add_executor_job(
+                            self.proxy.get_pvi_apparent_power, idx
+                        )
+                    except HomeAssistantError as ex:
+                        self._log_loader_error(
+                            f"pvi_power:{idx}",
+                            f"Failed to load PVI {idx} apparent power",
+                            ex,
+                        )
+                    else:
+                        for key, value in power_data.items():
+                            self._mydata[f"pvi-{idx}-{key}"] = value
+
+            if not include_energy:
+                continue
+            energy_keys = tuple(f"pvi-{idx}-ac-energy-l{phase}" for phase in (1, 2, 3))
+            if not self._has_enabled_hub_entities(energy_keys):
+                continue
+            try:
+                energy_data = await self.hass.async_add_executor_job(
+                    self.proxy.get_pvi_ac_energy_all, idx
+                )
+            except HomeAssistantError as ex:
+                self._log_loader_error(
+                    f"pvi_energy:{idx}",
+                    f"Failed to load PVI {idx} AC energy",
+                    ex,
+                )
+                continue
+            for key, value in energy_data.items():
+                self._mydata[f"pvi-{idx}-ac-{key}"] = value
 
     async def _load_and_process_dcdc_data(self) -> None:
         """Load and process DC-DC converter status data for all indices."""

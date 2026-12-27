@@ -416,6 +416,73 @@ class E3DCProxy:
         return outObj
 
     @e3dc_call
+    def get_pvi_on_grid(self, pvi_index: int = 0, retries: int = 3) -> dict[str, Any]:
+        """Get PVI on-grid status for the given inverter."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.PVI_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.PVI_INDEX, RscpType.Uint16, pvi_index),
+                    (RscpTag.PVI_REQ_ON_GRID, RscpType.NoneType, None),
+                ],
+            ),
+            retries=retries,
+            keepAlive=True,
+        )
+        return {
+            "on_grid": _sanitize_rscp_value(rscpFindTagIndex(req, RscpTag.PVI_ON_GRID)),
+        }
+
+    @e3dc_call
+    def get_pvi_apparent_power(
+        self, pvi_index: int = 0, retries: int = 3
+    ) -> dict[str, Any]:
+        """Get PVI apparent power per phase."""
+        result: dict[str, Any] = {}
+        for phase in range(3):
+            req = self.e3dc.sendRequest(
+                (
+                    RscpTag.PVI_REQ_DATA,
+                    RscpType.Container,
+                    [
+                        (RscpTag.PVI_INDEX, RscpType.Uint16, pvi_index),
+                        (RscpTag.PVI_REQ_AC_APPARENTPOWER, RscpType.Uint16, phase),
+                    ],
+                ),
+                retries=retries,
+                keepAlive=True,
+            )
+            result[f"apparent-l{phase + 1}"] = self._pvi_value(
+                req, RscpTag.PVI_AC_APPARENTPOWER
+            )
+        return result
+
+    @e3dc_call
+    def get_pvi_ac_energy_all(
+        self, pvi_index: int = 0, retries: int = 3
+    ) -> dict[str, Any]:
+        """Get total AC energy produced per phase for the given inverter."""
+        result: dict[str, Any] = {}
+        for phase in range(3):
+            req = self.e3dc.sendRequest(
+                (
+                    RscpTag.PVI_REQ_DATA,
+                    RscpType.Container,
+                    [
+                        (RscpTag.PVI_INDEX, RscpType.Uint16, pvi_index),
+                        (RscpTag.PVI_REQ_AC_ENERGY_ALL, RscpType.Uint16, phase),
+                    ],
+                ),
+                retries=retries,
+                keepAlive=True,
+            )
+            result[f"energy-l{phase + 1}"] = self._pvi_value(
+                req, RscpTag.PVI_AC_ENERGY_ALL
+            )
+        return result
+
+    @e3dc_call
     def get_dcdc_count(self, retries: int = 3) -> int:
         """Return the number of hardware DC/DC controllers."""
         value = self.e3dc.sendRequestTag(
