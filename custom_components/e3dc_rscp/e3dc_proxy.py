@@ -411,7 +411,7 @@ class E3DCProxy:
 
     @e3dc_call
     def get_pvi_on_grid(self, pvi_index: int = 0, retries: int = 3) -> dict[str, Any]:
-        """Get PVI on-grid and last error status for the given inverter."""
+        """Get PVI on-grid status for the given inverter."""
         req = self.e3dc.sendRequest(
             (
                 RscpTag.PVI_REQ_DATA,
@@ -419,22 +419,20 @@ class E3DCProxy:
                 [
                     (RscpTag.PVI_INDEX, RscpType.Uint16, pvi_index),
                     (RscpTag.PVI_REQ_ON_GRID, RscpType.NoneType, None),
-                    (RscpTag.PVI_REQ_LAST_ERROR, RscpType.NoneType, None),
                 ],
             ),
             retries=retries,
             keepAlive=True,
         )
         return {
-            "on_grid": rscpFindTagIndex(req, RscpTag.PVI_ON_GRID),
-            "last_error": rscpFindTagIndex(req, RscpTag.PVI_LAST_ERROR),
+            "on_grid": _sanitize_rscp_value(rscpFindTagIndex(req, RscpTag.PVI_ON_GRID)),
         }
 
     @e3dc_call
-    def get_pvi_apparent_reactive_power(
+    def get_pvi_apparent_power(
         self, pvi_index: int = 0, retries: int = 3
     ) -> dict[str, Any]:
-        """Get PVI apparent and reactive power per phase."""
+        """Get PVI apparent power per phase."""
         result: dict[str, Any] = {}
         for phase in range(3):
             req = self.e3dc.sendRequest(
@@ -444,7 +442,6 @@ class E3DCProxy:
                     [
                         (RscpTag.PVI_INDEX, RscpType.Uint16, pvi_index),
                         (RscpTag.PVI_REQ_AC_APPARENTPOWER, RscpType.Uint16, phase),
-                        (RscpTag.PVI_REQ_AC_REACTIVEPOWER, RscpType.Uint16, phase),
                     ],
                 ),
                 retries=retries,
@@ -452,9 +449,6 @@ class E3DCProxy:
             )
             result[f"apparent-l{phase + 1}"] = self._pvi_value(
                 req, RscpTag.PVI_AC_APPARENTPOWER
-            )
-            result[f"reactive-l{phase + 1}"] = self._pvi_value(
-                req, RscpTag.PVI_AC_REACTIVEPOWER
             )
         return result
 

@@ -194,7 +194,6 @@ def test_pvi_entity_builders_cover_indices():
 
     sensors = _build_pvi_extended_sensors(coordinator, "uid")
     keys = {e.entity_description.key for e in sensors}
-    assert "pvi-0-last-error" in keys
     assert "pvi-2-apparent-l1" in keys
     assert "pvi-2-ac-energy-l3" in keys
     assert all(
@@ -220,13 +219,9 @@ def test_translations_cover_pvi_entities():
         TRANSLATIONS_DIR / "de.json",
     ]
     sensor_keys = [
-        "pvi-last-error",
         "pvi-apparent-power-l1",
         "pvi-apparent-power-l2",
         "pvi-apparent-power-l3",
-        "pvi-reactive-power-l1",
-        "pvi-reactive-power-l2",
-        "pvi-reactive-power-l3",
         "pvi-ac-energy-l1",
         "pvi-ac-energy-l2",
         "pvi-ac-energy-l3",

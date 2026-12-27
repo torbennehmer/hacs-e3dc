@@ -242,10 +242,12 @@ default.
 | Entity | Unit | Enabled by default | Description |
 |--------|------|--------------------|-------------|
 | Inverter grid connected | — | no | Whether the inverter is on-grid (binary sensor) |
-| Inverter last error | — | no | Decoded error status (`ok` when error bit field is zero); attributes contain `raw`, `error_counter`, `error_status` and `error_active` |
 | Inverter apparent power L1–L3 | VA | no | Per-phase apparent power |
-| Inverter reactive power L1–L3 | var | no | Per-phase reactive power |
 | Inverter AC energy L1–L3 | kWh | no | Total AC energy per phase |
+
+The inverter shuts down at night, so "Grid connected" is `off` whenever the
+inverter is inactive. An `off` value therefore does not necessarily mean a
+grid outage.
 
 ## Actions
 

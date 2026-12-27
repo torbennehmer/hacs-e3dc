@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
+from e3dc._rscpTags import RscpTag, RscpType
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.e3dc_rscp import coordinator as coordinator_module
@@ -393,6 +394,31 @@ def test_dcdc_container_error_strings_become_none():
     }
 
 
+def test_pvi_on_grid_sanitizes_rscp_error_and_ignores_last_error():
+    """PVI on-grid errors become None and only the on-grid tag is requested."""
+    proxy, e3dc = _make_proxy()
+    e3dc.sendRequest.return_value = (
+        "PVI_REQ_DATA",
+        "Container",
+        [("PVI_ON_GRID", "Bool", "RSCP_ERR_NOT_HANDLED")],
+    )
+
+    data = proxy.get_pvi_on_grid(2, retries=0)
+
+    assert data == {"on_grid": None}
+    request = e3dc.sendRequest.call_args.args[0]
+    assert request[2][0] == (RscpTag.PVI_INDEX, RscpType.Uint16, 2)
+    assert request[2][1] == (RscpTag.PVI_REQ_ON_GRID, RscpType.NoneType, None)
+    assert len(request[2]) == 2
+
+    e3dc.sendRequest.return_value = (
+        "PVI_REQ_DATA",
+        "Container",
+        [("PVI_ON_GRID", "Bool", True)],
+    )
+    assert proxy.get_pvi_on_grid(0, retries=0) == {"on_grid": True}
+
+
 def test_battery_container_error_strings_become_none():
     """RSCP error strings are sanitized in battery responses too."""
     proxy, e3dc = _make_proxy()
@@ -485,14 +511,10 @@ async def test_multiple_pvi_indices_are_probed_and_polled(coordinator, hass):
     coordinator.proxy.e3dc_config = {"pvis": [{"index": 0}, {"index": 3}]}
     coordinator.proxy.get_pvi_on_grid.side_effect = lambda idx, **kwargs: {
         "on_grid": True,
-        "last_error": "3 [00000000]",
     }
-    coordinator.proxy.get_pvi_apparent_reactive_power.side_effect = (
-        lambda idx, **kwargs: {
-            "apparent-l1": 100.0 + idx,
-            "reactive-l1": 10.0 + idx,
-        }
-    )
+    coordinator.proxy.get_pvi_apparent_power.side_effect = lambda idx, **kwargs: {
+        "apparent-l1": 100.0 + idx,
+    }
     coordinator.proxy.get_pvi_ac_energy_all.side_effect = lambda idx, **kwargs: {
         "energy-l1": 1000.0 + idx
     }
@@ -506,9 +528,7 @@ async def test_multiple_pvi_indices_are_probed_and_polled(coordinator, hass):
     for idx in (0, 3):
         for suffix in (
             "on-grid",
-            "last-error",
             "apparent-l1",
-            "reactive-l1",
             "ac-energy-l1",
         ):
             _register_hub_entity(
@@ -523,10 +543,8 @@ async def test_multiple_pvi_indices_are_probed_and_polled(coordinator, hass):
         include_power=True, include_energy=True
     )
     assert coordinator._mydata["pvi-3-on-grid"] is True
-    assert coordinator._mydata["pvi-3-last-error"] == "ok"
     assert coordinator._mydata["pvi-3-apparent-l1"] == 103.0
     assert coordinator._mydata["pvi-3-ac-energy-l1"] == 1003.0
-    assert coordinator._mydata["pvi-0-last-error-attributes"]["error_active"] is False
 
 
 @pytest.mark.asyncio
@@ -548,9 +566,7 @@ async def test_pvi_extended_skips_disabled_entities(coordinator, hass):
     coordinator._capabilities["pvi_extended:0"] = True
     for suffix in (
         "on-grid",
-        "last-error",
         "apparent-l1",
-        "reactive-l1",
         "ac-energy-l1",
     ):
         _register_hub_entity(
@@ -566,5 +582,5 @@ async def test_pvi_extended_skips_disabled_entities(coordinator, hass):
     )
 
     coordinator.proxy.get_pvi_on_grid.assert_not_called()
-    coordinator.proxy.get_pvi_apparent_reactive_power.assert_not_called()
+    coordinator.proxy.get_pvi_apparent_power.assert_not_called()
     coordinator.proxy.get_pvi_ac_energy_all.assert_not_called()

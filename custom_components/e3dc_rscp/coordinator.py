@@ -1152,16 +1152,14 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _load_and_process_pvi_extended(
         self, include_power: bool = True, include_energy: bool = False
     ) -> None:
-        """Load PVI on-grid status, last error, apparent/reactive power."""
+        """Load PVI on-grid status and apparent power."""
         if self._isFarmController:
             return
         for idx in self._pvi_indices:
             if not self.has_capability(f"pvi_extended:{idx}"):
                 continue
             if include_power:
-                if self._has_enabled_hub_entities(
-                    (f"pvi-{idx}-on-grid", f"pvi-{idx}-last-error")
-                ):
+                if self._has_enabled_hub_entities((f"pvi-{idx}-on-grid",)):
                     try:
                         on_grid_data = await self.hass.async_add_executor_job(
                             self.proxy.get_pvi_on_grid, idx
@@ -1175,26 +1173,19 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         on_grid_data = None
                     if on_grid_data is not None:
                         self._mydata[f"pvi-{idx}-on-grid"] = on_grid_data.get("on_grid")
-                        raw_error = on_grid_data.get("last_error")
-                        state, attrs = self._decode_pvi_error(raw_error)
-                        self._mydata[f"pvi-{idx}-last-error"] = state
-                        if attrs:
-                            self._mydata[f"pvi-{idx}-last-error-attributes"] = attrs
 
                 power_keys = tuple(
-                    f"pvi-{idx}-{prefix}-l{phase}"
-                    for prefix in ("apparent", "reactive")
-                    for phase in (1, 2, 3)
+                    f"pvi-{idx}-apparent-l{phase}" for phase in (1, 2, 3)
                 )
                 if self._has_enabled_hub_entities(power_keys):
                     try:
                         power_data = await self.hass.async_add_executor_job(
-                            self.proxy.get_pvi_apparent_reactive_power, idx
+                            self.proxy.get_pvi_apparent_power, idx
                         )
                     except HomeAssistantError as ex:
                         self._log_loader_error(
                             f"pvi_power:{idx}",
-                            f"Failed to load PVI {idx} apparent/reactive power",
+                            f"Failed to load PVI {idx} apparent power",
                             ex,
                         )
                     else:
@@ -1219,29 +1210,6 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue
             for key, value in energy_data.items():
                 self._mydata[f"pvi-{idx}-ac-{key}"] = value
-
-    @staticmethod
-    def _decode_pvi_error(raw: Any) -> tuple[Any, dict[str, Any] | None]:
-        """Decode ``PVI_LAST_ERROR`` (format ``"3  [00000000]"``).
-
-        The number before the brackets is an internal error counter, the hex
-        value in brackets is the error bit field (``00000000`` = no error).
-        Returns the sensor state (``ok`` when clean) and optional attributes.
-        """
-        if not isinstance(raw, str):
-            return raw, None
-        match = re.match(r"^\s*(\d+)\s*\[\s*(?:0x)?([0-9A-Fa-f]+)\s*\]", raw)
-        if not match:
-            return raw, {"raw": raw}
-        counter = int(match.group(1))
-        status = int(match.group(2), 16)
-        attrs = {
-            "raw": raw,
-            "error_counter": counter,
-            "error_status": f"0x{status:08x}",
-            "error_active": status != 0,
-        }
-        return ("ok" if status == 0 else raw), attrs
 
     async def _load_and_process_dcdc_data(self) -> None:
         """Load and process DC-DC converter status data for all indices."""

@@ -309,9 +309,6 @@
                     "updating-hardware": "Hardware wird aktualisiert"
                 }
             },
-            "pvi-last-error": {
-                "name": "Wechselrichter {index} letzter Fehler"
-            },
             "pvi-apparent-power-l1": {
                 "name": "Wechselrichter {index} Scheinleistung L1"
             },
@@ -320,15 +317,6 @@
             },
             "pvi-apparent-power-l3": {
                 "name": "Wechselrichter {index} Scheinleistung L3"
-            },
-            "pvi-reactive-power-l1": {
-                "name": "Wechselrichter {index} Blindleistung L1"
-            },
-            "pvi-reactive-power-l2": {
-                "name": "Wechselrichter {index} Blindleistung L2"
-            },
-            "pvi-reactive-power-l3": {
-                "name": "Wechselrichter {index} Blindleistung L3"
             },
             "pvi-ac-energy-l1": {
                 "name": "Wechselrichter {index} Energie L1"
