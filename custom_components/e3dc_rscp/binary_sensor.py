@@ -1,5 +1,7 @@
 """E3DC Binary Sensors."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 import logging
 from typing import Final
@@ -272,6 +274,28 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCBinarySensorEntityDescription, ...]] = (
 )
 
 
+def _build_pvi_binary_sensors(
+    coordinator: E3DCCoordinator, unique_id: str
+) -> list[E3DCBinarySensor]:
+    """Build PVI on-grid binary sensors for every supported inverter."""
+    entities: list[E3DCBinarySensor] = []
+    for index in coordinator.pvi_indices:
+        if not coordinator.has_capability(f"pvi_extended:{index}"):
+            continue
+        description = E3DCBinarySensorEntityDescription(
+            key=f"pvi-{index}-on-grid",
+            translation_key="pvi-on-grid",
+            translation_placeholders={"index": str(index + 1)},
+            entity_registry_enabled_default=False,
+            device_class=BinarySensorDeviceClass.CONNECTIVITY,
+            on_icon="mdi:power-plug",
+            off_icon="mdi:power-plug-off",
+            entity_category=EntityCategory.DIAGNOSTIC,
+        )
+        entities.append(E3DCBinarySensor(coordinator, description, unique_id))
+    return entities
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
@@ -283,6 +307,8 @@ async def async_setup_entry(
         for description in SENSOR_DESCRIPTIONS
         if _capability_allows(coordinator, description.key)
     ]
+
+    entities.extend(_build_pvi_binary_sensors(coordinator, entry.unique_id))
 
     for wallbox in coordinator.wallboxes:
         # Get the UID & Key for the given wallbox

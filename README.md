@@ -234,6 +234,46 @@ All sensors are diagnostic entities and disabled by default.
 | Max cell voltage | V | no | Highest individual cell voltage |
 | Min cell voltage | V | no | Lowest individual cell voltage |
 
+### PV Inverter Extended
+
+Extended inverter values are probed per discovered inverter and polled every
+60 seconds; energy counters every 5 minutes. All entities are disabled by
+default.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Inverter grid connected | — | no | Whether the inverter is on-grid (binary sensor) |
+| Inverter apparent power L1–L3 | VA | no | Per-phase apparent power |
+| Inverter AC energy L1–L3 | kWh | no | Total AC energy per phase |
+
+The inverter shuts down at night, so "Grid connected" is `off` whenever the
+inverter is inactive. An `off` value therefore does not necessarily mean a
+grid outage.
+
+### EMS Extended
+
+EMS monitoring values are gated per capability. Used limits and extended
+settings poll every 5 minutes. All new EMS entities are diagnostic and
+disabled by default.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Used charge limit | W | no | Currently active charge power limit |
+| Used discharge limit | W | no | Currently active discharge power limit |
+| Maximum fuse power | W | no | Maximum fuse power setting (read-only) |
+| Agreed connection power | W | no | Agreed active connection power (Vereinbarte Anschlusswirkleistung) |
+| Emergency power delay | s | no | Delay before emergency power activates (read-only) |
+
+`Used charge limit` and `Used discharge limit` (`EMS_USED_CHARGE_LIMIT` /
+`EMS_USED_DISCHARGE_LIMIT`, signed watts) are the limits currently applied by
+the EMS, not the configured user or maximum limit (`EMS_MAX_CHARGE_POWER` /
+`EMS_MAX_DISCHARGE_POWER`, which the power limit actions set) and not a
+battery or DC/DC converter limit. The applied limit can therefore be lower
+than the configured value.
+
+E3DC reports the used discharge limit as a negative value (for example
+`-6000 W` when the maximum discharge power is 6000 W).
+
 ## Actions
 
 The integration currently provides these actions to initiate more complex
