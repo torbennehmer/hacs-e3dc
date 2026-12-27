@@ -267,6 +267,9 @@
             }
         },
         "sensor": {
+            "system-saved-errors": {
+                "name": "Fehlerhistorie"
+            },
             "system-derate-percent": {
                 "name": "Einspeisebegrenzung %"
             },

@@ -63,6 +63,7 @@ from .battery_manager import E3DCBatteryManager, E3DCBattery, E3DCBatteryPack
 
 _LOGGER = logging.getLogger(__name__)
 _STAT_REFRESH_INTERVAL = 60
+_EH_REFRESH_INTERVAL = 300
 _MEDIUM_REFRESH_INTERVAL = 60
 _SLOW_REFRESH_INTERVAL = 300
 _EMERGENCY_POWER_RESERVE_REFRESH_INTERVAL = 60
@@ -208,6 +209,7 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._sgready_available: bool = False
         self._timezone_offset: int = 0
         self._next_stat_update: float = 0
+        self._next_eh_update: float = 0
         self._pvi_temperature_count: int = 0
         self._isFarmController: bool = config_entry.data.get("farmcontroller", False)
         self._hub_device_id: str | None = None
@@ -396,6 +398,12 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._process_emergency_power_reserve(result)
             return result
 
+        def _saved_errors() -> Any:
+            # Keep the result, so the sensor has a value right after setup.
+            result = self.proxy.get_saved_errors(retries=0)
+            self._process_saved_errors(result)
+            return result
+
         probes: list[tuple[str, Any]] = [
             ("sys_fs_usage", partial(self.proxy.get_fs_usage, retries=0)),
             ("sys_network", _network_info),
@@ -405,6 +413,7 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ),
             ("sys_update", partial(self.proxy.get_update_status, retries=0)),
             ("emergency_power_reserve", _emergency_power_reserve),
+            ("saved_errors", _saved_errors),
         ]
 
         probes.extend(
@@ -968,7 +977,7 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if medium_due:
             self._next_medium_update = time() + _MEDIUM_REFRESH_INTERVAL
 
-        # Only poll power statstics once per minute. E3DC updates it only once per 15
+        # Only poll power statistics once per minute. E3DC updates it only once per 15
         # minutes anyway, this should be a good compromise to get the metrics shortly
         # before the end of the day.
         if self._next_stat_update < time():
@@ -981,6 +990,18 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # end of day reading of the metric.
         else:
             _LOGGER.debug("Skipping power metrics poll.")
+
+        # Saved error history changes rarely; poll at most every five minutes.
+        # DIAG current issues are intentionally not polled: E3DC returns
+        # RSCP_ERR_ACCESS_DENIED for DIAG_REQ_CURRENT_ISSUES at normal user level.
+        if (
+            self.has_capability("saved_errors")
+            and time() >= self._next_eh_update
+            and self._has_enabled_hub_entities(("system-saved-errors",))
+        ):
+            _LOGGER.debug("Polling saved error history")
+            await self._load_and_process_saved_errors()
+            self._next_eh_update = time() + _EH_REFRESH_INTERVAL
 
         return self._mydata
 
@@ -1149,6 +1170,25 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         self._mydata["manual-charge-active"] = request_data["active"]
         self._mydata["manual-charge-energy"] = request_data["energy"]
+
+    async def _load_and_process_saved_errors(self) -> None:
+        """Load and process saved error history."""
+        try:
+            request_data: dict[str, Any] = await self.hass.async_add_executor_job(
+                self.proxy.get_saved_errors
+            )
+        except HomeAssistantError as ex:
+            self._log_loader_error(
+                "saved_errors", "Failed to load saved error history", ex
+            )
+            return
+
+        self._process_saved_errors(request_data)
+
+    def _process_saved_errors(self, saved_errors: dict[str, Any]) -> None:
+        """Store the saved error history."""
+        self._mydata["system-saved-errors"] = saved_errors["count"]
+        self._mydata["system-saved-errors-list"] = saved_errors["errors"]
 
     async def _load_and_process_powermeters_data(self) -> None:
         """Load and process additional sources to existing data."""
