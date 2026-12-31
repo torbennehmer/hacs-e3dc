@@ -1,7 +1,7 @@
 """Coordinator for E3DC integration."""
 
 import asyncio
-from datetime import timedelta, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 import logging
 import math
@@ -78,6 +78,30 @@ UPDATE_STATUS_MAP: Final[dict[int, str]] = {
 }
 UPDATE_STATUS_OPTIONS: Final[tuple[str, ...]] = tuple(UPDATE_STATUS_MAP.values())
 
+SESSION_STATUS_MAP: Final[dict[int, str]] = {
+    0: "charging",
+    1: "not-charging",
+    2: "waiting-for-pv",
+    3: "waiting-for-authentication",
+    4: "finished-charged",
+    5: "finished-did-not-charge",
+    6: "error",
+    7: "unauthorized",
+    8: "emergency-exit",
+    9: "unknown",
+}
+SESSION_STATUS_OPTIONS: Final[tuple[str, ...]] = tuple(SESSION_STATUS_MAP.values())
+
+SESSION_AUTH_TYPE_MAP: Final[dict[int, str]] = {
+    0: "none",
+    1: "rfid",
+    2: "qr-code",
+    3: "ocpp",
+}
+SESSION_AUTH_TYPE_OPTIONS: Final[tuple[str, ...]] = tuple(
+    SESSION_AUTH_TYPE_MAP.values()
+)
+
 
 def _map_update_status(value: Any) -> str | None:
     """Map raw E3DC update status values to enum state keys."""
@@ -88,6 +112,62 @@ def _map_update_status(value: Any) -> str | None:
     except (TypeError, ValueError):
         return None
     return UPDATE_STATUS_MAP.get(code)
+
+
+def _map_session_code(value: Any, mapping: dict[int, str]) -> str | None:
+    """Map a numeric RSCP session code to its enum state key."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        code = int(value)
+    except (TypeError, ValueError):
+        return None
+    return mapping.get(code)
+
+
+def _map_session_status(value: Any) -> str | None:
+    """Map the raw wallbox session status to its enum state key."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        code = int(value)
+    except (TypeError, ValueError):
+        return None
+    return SESSION_STATUS_MAP.get(code, "unknown")
+
+
+def _map_session_auth_type(value: Any) -> str | None:
+    """Map the raw wallbox session authorization type to its state key."""
+    return _map_session_code(value, SESSION_AUTH_TYPE_MAP)
+
+
+def _session_start_from_ms(value: Any) -> datetime | None:
+    """Convert an RSCP millisecond timestamp to an aware datetime."""
+    if (
+        value is None
+        or isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value <= 0
+    ):
+        return None
+    try:
+        return datetime.fromtimestamp(float(value) / 1000.0, tz=UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _session_duration_from_ms(value: Any) -> float | None:
+    """Convert an RSCP millisecond duration to seconds."""
+    if (
+        value is None
+        or isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+    ):
+        return None
+    return round(float(value) / 1000.0, 2)
 
 
 def _parse_fs_usage_percent(value: Any) -> int | float | None:
@@ -710,6 +790,19 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 )
             )
 
+        def _rfid_valid(data: Any) -> bool:
+            if not isinstance(data, dict):
+                return False
+            return any(
+                isinstance(data.get(key), bool)
+                for key in ("auth_required", "rfid_reader_enabled")
+            )
+
+        def _session_valid(data: Any) -> bool:
+            # A valid response without a connected vehicle has no session
+            # fields yet, so any successfully parsed dictionary is supported.
+            return isinstance(data, dict)
+
         for wallbox in self._wallboxes:
             wallbox_index = wallbox["index"]
             probe_specs = (
@@ -739,6 +832,24 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         retries=0,
                     ),
                     _capability_value_valid,
+                ),
+                (
+                    "wallbox_rfid",
+                    partial(
+                        self.proxy.get_wallbox_auth_settings,
+                        wallbox_index,
+                        retries=0,
+                    ),
+                    _rfid_valid,
+                ),
+                (
+                    "wallbox_session",
+                    partial(
+                        self.proxy.get_wallbox_session,
+                        wallbox_index,
+                        retries=0,
+                    ),
+                    _session_valid,
                 ),
             )
             for name, func, validator in probe_specs:
@@ -1516,21 +1627,43 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _load_and_process_wallbox_settings(self) -> None:
         """Load slowly changing per-wallbox settings."""
         for wallbox in self._wallboxes:
-            if not self.has_wallbox_capability(wallbox["index"], "wallbox_auto_phase"):
-                continue
-            try:
-                value = await self.hass.async_add_executor_job(
-                    self.proxy.get_wallbox_auto_phase_switch, wallbox["index"]
-                )
-            except HomeAssistantError as ex:
-                self._log_loader_error(
-                    f"wallbox_auto_phase_{wallbox['index']}",
-                    f"Failed to load wallbox {wallbox['index']} auto phase switch",
-                    ex,
-                )
-                continue
-            if value is not None:
-                self._mydata[f"{wallbox['key']}-auto-phase-switch"] = bool(value)
+            wallbox_key = wallbox["key"]
+            if self.has_wallbox_capability(wallbox["index"], "wallbox_auto_phase"):
+                try:
+                    value = await self.hass.async_add_executor_job(
+                        self.proxy.get_wallbox_auto_phase_switch, wallbox["index"]
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"wallbox_auto_phase_{wallbox['index']}",
+                        f"Failed to load wallbox {wallbox['index']} auto phase switch",
+                        ex,
+                    )
+                else:
+                    if value is not None:
+                        self._mydata[f"{wallbox_key}-auto-phase-switch"] = bool(value)
+
+            if self.has_wallbox_capability(wallbox["index"], "wallbox_rfid"):
+                try:
+                    settings = await self.hass.async_add_executor_job(
+                        self.proxy.get_wallbox_auth_settings, wallbox["index"]
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"wallbox_rfid_{wallbox['index']}",
+                        f"Failed to load wallbox {wallbox['index']} authorization settings",
+                        ex,
+                    )
+                else:
+                    if isinstance(settings, dict):
+                        auth_required = settings.get("auth_required")
+                        if isinstance(auth_required, bool):
+                            self._mydata[f"{wallbox_key}-charge-authorization"] = (
+                                auth_required
+                            )
+                        reader_enabled = settings.get("rfid_reader_enabled")
+                        if isinstance(reader_enabled, bool):
+                            self._mydata[f"{wallbox_key}-rfid-reader"] = reader_enabled
 
     async def _load_and_process_pvi_extended(
         self, include_power: bool = True, include_energy: bool = False
@@ -1914,6 +2047,68 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 else:
                     for key, value in phase_data.items():
                         self._mydata[f"{wallbox_key}-{key.replace('_', '-')}"] = value
+
+            session_unique_ids = tuple(
+                f"{wallbox_key}_{wallbox_key}-{suffix}"
+                for suffix in (
+                    "session-card",
+                    "session-auth-type",
+                    "session-status",
+                    "session-energy",
+                    "session-start",
+                    "session-duration",
+                )
+            )
+            if self.has_wallbox_capability(
+                wallbox["index"], "wallbox_session"
+            ) and self._has_enabled_unique_ids(session_unique_ids):
+                try:
+                    session_data: dict[
+                        str, Any
+                    ] = await self.hass.async_add_executor_job(
+                        self.proxy.get_wallbox_session, wallbox["index"]
+                    )
+                except HomeAssistantError as ex:
+                    self._log_loader_error(
+                        f"wallbox_session_{wallbox['index']}",
+                        f"Failed to load wallbox {wallbox['index']} session data",
+                        ex,
+                    )
+                else:
+                    if isinstance(session_data, dict):
+                        self._store_wallbox_session(wallbox_key, session_data)
+
+    def _store_wallbox_session(self, wallbox_key: str, data: dict[str, Any]) -> None:
+        """Store mapped wallbox session values in coordinator data."""
+        auth_data = data.get("auth_data")
+        if isinstance(auth_data, str):
+            auth_data = auth_data.strip() or None
+        else:
+            auth_data = None
+        self._mydata[f"{wallbox_key}-session-card"] = auth_data
+        self._mydata[f"{wallbox_key}-session-auth-type"] = _map_session_auth_type(
+            data.get("auth_type")
+        )
+        self._mydata[f"{wallbox_key}-session-status"] = _map_session_status(
+            data.get("status")
+        )
+
+        energy = data.get("charged_energy")
+        if (
+            isinstance(energy, (int, float))
+            and not isinstance(energy, bool)
+            and math.isfinite(energy)
+        ):
+            self._mydata[f"{wallbox_key}-session-energy"] = round(float(energy), 3)
+        else:
+            self._mydata[f"{wallbox_key}-session-energy"] = None
+
+        self._mydata[f"{wallbox_key}-session-start"] = _session_start_from_ms(
+            data.get("start_time")
+        )
+        self._mydata[f"{wallbox_key}-session-duration"] = _session_duration_from_ms(
+            data.get("active_charge_time")
+        )
 
     async def _load_timezone_settings(self) -> None:
         """Load the current timezone offset from the E3DC, using its local timezone data.
@@ -2543,6 +2738,39 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             enabled,
             wallbox_index,
             data_key=data_key,
+            data_value=enabled,
+        )
+
+    def _wallbox_data_key(self, wallbox_index: int, suffix: str) -> str | None:
+        """Return the coordinator data key for a per-wallbox setting."""
+        for wallbox in self._wallboxes:
+            if wallbox["index"] == wallbox_index:
+                return f"{wallbox['key']}-{suffix}"
+        return None
+
+    async def async_set_wallbox_auth_required(
+        self, enabled: bool, wallbox_index: int
+    ) -> None:
+        """Enable or disable charge authorization for a wallbox."""
+        await self._async_proxy_set(
+            "set wallbox charge authorization",
+            self.proxy.set_wallbox_auth_required,
+            enabled,
+            wallbox_index,
+            data_key=self._wallbox_data_key(wallbox_index, "charge-authorization"),
+            data_value=enabled,
+        )
+
+    async def async_set_wallbox_rfid_reader_enabled(
+        self, enabled: bool, wallbox_index: int
+    ) -> None:
+        """Enable or disable the RFID reader of a wallbox."""
+        await self._async_proxy_set(
+            "set wallbox RFID reader",
+            self.proxy.set_wallbox_rfid_reader_enabled,
+            enabled,
+            wallbox_index,
+            data_key=self._wallbox_data_key(wallbox_index, "rfid-reader"),
             data_value=enabled,
         )
 

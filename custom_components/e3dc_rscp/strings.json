@@ -816,6 +816,42 @@
       "wallbox-soc": {
         "name": "State of charge"
       },
+      "wallbox-session-card": {
+        "name": "Charging card"
+      },
+      "wallbox-session-auth-type": {
+        "name": "Authentication type",
+        "state": {
+          "none": "None",
+          "rfid": "RFID",
+          "qr-code": "QR code",
+          "ocpp": "OCPP"
+        }
+      },
+      "wallbox-session-status": {
+        "name": "Session status",
+        "state": {
+          "charging": "Charging",
+          "not-charging": "Not charging",
+          "waiting-for-pv": "Waiting for PV",
+          "waiting-for-authentication": "Waiting for authentication",
+          "finished-charged": "Finished, charged",
+          "finished-did-not-charge": "Finished, not charged",
+          "error": "Error",
+          "unauthorized": "Unauthorized",
+          "emergency-exit": "Emergency exit",
+          "unknown": "Unknown"
+        }
+      },
+      "wallbox-session-energy": {
+        "name": "Session energy"
+      },
+      "wallbox-session-start": {
+        "name": "Session start"
+      },
+      "wallbox-session-duration": {
+        "name": "Session duration"
+      },
       "power-mode": {
         "name": "Mode",
         "state": {
@@ -914,6 +950,12 @@
       },
       "wallbox-auto-phase-switch": {
         "name": "Auto phase switch"
+      },
+      "wallbox-charge-authorization": {
+        "name": "Charge authorization"
+      },
+      "wallbox-rfid-reader": {
+        "name": "RFID reader"
       }
     },
     "button": {

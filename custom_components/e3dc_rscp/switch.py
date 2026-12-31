@@ -290,6 +290,55 @@ async def async_setup_entry(
                 )
             )
 
+        if coordinator.has_wallbox_capability(wallbox["index"], "wallbox_rfid"):
+            wallbox_charge_authorization_description = E3DCSwitchEntityDescription(
+                key=f"{wallbox_key}-charge-authorization",
+                translation_key="wallbox-charge-authorization",
+                on_icon="mdi:card-account-details",
+                off_icon="mdi:card-account-details-outline",
+                device_class=SwitchDeviceClass.SWITCH,
+                entity_category=EntityCategory.CONFIG,
+                entity_registry_enabled_default=False,
+                async_turn_on_action=lambda coordinator, index=wallbox["index"]: (
+                    coordinator.async_set_wallbox_auth_required(True, index)
+                ),
+                async_turn_off_action=lambda coordinator, index=wallbox["index"]: (
+                    coordinator.async_set_wallbox_auth_required(False, index)
+                ),
+            )
+            entities.append(
+                E3DCSwitch(
+                    coordinator,
+                    wallbox_charge_authorization_description,
+                    unique_id,
+                    wallbox["deviceInfo"],
+                )
+            )
+
+            wallbox_rfid_reader_description = E3DCSwitchEntityDescription(
+                key=f"{wallbox_key}-rfid-reader",
+                translation_key="wallbox-rfid-reader",
+                on_icon="mdi:nfc",
+                off_icon="mdi:nfc-off",
+                device_class=SwitchDeviceClass.SWITCH,
+                entity_category=EntityCategory.CONFIG,
+                entity_registry_enabled_default=False,
+                async_turn_on_action=lambda coordinator, index=wallbox["index"]: (
+                    coordinator.async_set_wallbox_rfid_reader_enabled(True, index)
+                ),
+                async_turn_off_action=lambda coordinator, index=wallbox["index"]: (
+                    coordinator.async_set_wallbox_rfid_reader_enabled(False, index)
+                ),
+            )
+            entities.append(
+                E3DCSwitch(
+                    coordinator,
+                    wallbox_rfid_reader_description,
+                    unique_id,
+                    wallbox["deviceInfo"],
+                )
+            )
+
     async_add_entities(entities)
 
 

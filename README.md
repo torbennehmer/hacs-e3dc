@@ -44,6 +44,7 @@ code.
   - [System Info Extended](#system-info-extended)
   - [EMS Extended](#ems-extended)
   - [Wallbox Diagnostics and Per-Phase Metering](#wallbox-diagnostics-and-per-phase-metering)
+  - [Wallbox RFID and Charging Sessions](#wallbox-rfid-and-charging-sessions)
 - [Configuration Controls](#configuration-controls)
   - [Numbers](#numbers)
   - [Switches](#switches)
@@ -303,6 +304,27 @@ disabled by default.
 | Energy L1 / L2 / L3 | kWh | no | Per-phase energy counter |
 | Active phases | — | no | Active-phase bitmask (`7` = all three phases) |
 
+### Wallbox RFID and Charging Sessions
+
+Charge authorization settings and live charging-session data are read via RSCP
+when the wallbox answers the corresponding tags. These entities are only
+created for a wallbox whose capability probe succeeds, and all are disabled by
+default.
+
+| Entity | Unit | Enabled by default | Description |
+|--------|------|--------------------|-------------|
+| Charging card | — | no | Card/auth data of the current charging session (`WB_SESSION_AUTH_DATA`) |
+| Authentication type | — | no | How the session was authorized: none, RFID, QR code or OCPP |
+| Session status | — | no | Current session state (charging, waiting for authentication, finished, …) |
+| Session energy | kWh | no | Energy charged in the current or last session |
+| Session start | — | no | Start timestamp of the session |
+| Session duration | min | no | Active charging time of the session |
+
+Session sensors show the live session reported by the wallbox and can be empty
+when no vehicle is connected. Card management and aggregated per-card charging
+history remain in the E3DC portal's eMobility module and are not available over
+the local RSCP interface.
+
 ## Configuration Controls
 
 This release adds configuration entities that write settings to the E3DC.
@@ -333,6 +355,8 @@ they are installer settings.
 | Inverter silent mode | no | Suppress inverter relay clicking |
 | Battery training mode | no | Battery calibration/training mode |
 | Auto phase switch | no | Automatic 1/3-phase wallbox switching (per wallbox) |
+| Wallbox charge authorization | no | Require an authorized RFID card before charging (per wallbox) |
+| Wallbox RFID reader | no | Enable or disable the wallbox RFID reader (per wallbox) |
 
 Switch states are read back on the slow polling interval (5 minutes) and
 updated immediately after a successful write.

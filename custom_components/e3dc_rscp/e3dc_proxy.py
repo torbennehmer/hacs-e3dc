@@ -8,6 +8,7 @@ import logging
 from typing import Any
 from threading import Lock
 
+import e3dc._rscpLib as e3dc_rscp_lib
 from e3dc import E3DC, SendError, NotAvailableError, RSCPKeyError, AuthenticationError
 from e3dc._rscpLib import rscpFindTag, rscpFindTagIndex
 from e3dc._rscpTags import RscpTag, RscpType, PowermeterType, RscpError
@@ -164,6 +165,33 @@ def _sanitize_rscp_value(value: Any) -> Any:
     if isinstance(value, str) and value.strip().startswith("RSCP_ERR_"):
         return None
     return value
+
+
+def _install_unknown_tag_tolerant_decoder() -> None:
+    """Let pye3dc decode RSCP responses containing tags unknown to its enum.
+
+    Newer wallboxes (for example Efy/Type 8) append extra session tags to
+    WB_SESSION responses. pye3dc rejects the whole frame when one tag is
+    missing from its enum, so unknown tags are kept under placeholder names
+    and the known fields remain readable.
+    """
+    original = e3dc_rscp_lib.getStrRscpTag
+    if getattr(original, "_e3dc_tolerant_unknown_tags", False):
+        return
+
+    def _get_str_rscp_tag(tag: Any) -> str:
+        try:
+            return original(tag)
+        except (KeyError, ValueError):
+            if isinstance(tag, int):
+                return f"UNKNOWN_TAG_0x{tag:08X}"
+            return str(tag)
+
+    _get_str_rscp_tag._e3dc_tolerant_unknown_tags = True
+    e3dc_rscp_lib.getStrRscpTag = _get_str_rscp_tag
+
+
+_install_unknown_tag_tolerant_decoder()
 
 
 def _tag_name(tag: Any) -> str:
@@ -610,6 +638,84 @@ class E3DCProxy:
             "diag_warnings": rscpFindTagIndex(req, RscpTag.WB_DIAG_WARNINGS),
             "diag_temp_1": rscpFindTagIndex(req, RscpTag.WB_DIAG_TEMP_1),
             "diag_temp_2": rscpFindTagIndex(req, RscpTag.WB_DIAG_TEMP_2),
+        }
+
+    @e3dc_call
+    def get_wallbox_auth_settings(
+        self, wallbox_index: int, retries: int = 3
+    ) -> dict[str, Any]:
+        """Get charge authorization and RFID reader settings for a wallbox."""
+        req = self.e3dc.sendRequest(
+            (
+                RscpTag.WB_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.WB_INDEX, RscpType.UChar8, wallbox_index),
+                    (RscpTag.WB_REQ_AUTH_REQUIRED, RscpType.NoneType, None),
+                    (
+                        RscpTag.WB_REQ_RFID_READER_ENABLED,
+                        RscpType.NoneType,
+                        None,
+                    ),
+                ],
+            ),
+            retries=retries,
+            keepAlive=True,
+        )
+        return {
+            "auth_required": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.WB_AUTH_REQUIRED)
+            ),
+            "rfid_reader_enabled": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.WB_RFID_READER_ENABLED)
+            ),
+        }
+
+    @e3dc_call
+    def _send_wallbox_session_request(
+        self, request: tuple[Any, Any, Any], retries: int
+    ) -> Any:
+        """Send an RSCP session request with standard error translation."""
+        return self.e3dc.sendRequest(request, retries=retries, keepAlive=True)
+
+    @e3dc_call
+    def get_wallbox_session(
+        self, wallbox_index: int, retries: int = 3
+    ) -> dict[str, Any]:
+        """Get current wallbox session data, including RFID authorization."""
+        try:
+            req = self._send_wallbox_session_request(
+                (RscpTag.WB_REQ_SESSION, RscpType.UChar8, wallbox_index),
+                retries,
+            )
+        except HomeAssistantError:
+            # Some wallboxes reject the indexed form; the unscoped request is
+            # always answered for wallbox 0.
+            if wallbox_index != 0:
+                raise
+            req = self._send_wallbox_session_request(
+                (RscpTag.WB_REQ_SESSION, RscpType.NoneType, None),
+                retries,
+            )
+        return {
+            "status": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.WB_SESSION_STATUS)
+            ),
+            "auth_type": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.WB_SESSION_AUTH_TYPE)
+            ),
+            "auth_data": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.WB_SESSION_AUTH_DATA)
+            ),
+            "charged_energy": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.WB_SESSION_CHARGED_ENERGY)
+            ),
+            "start_time": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.WB_SESSION_START_TIME)
+            ),
+            "active_charge_time": _sanitize_rscp_value(
+                rscpFindTagIndex(req, RscpTag.WB_SESSION_ACTIVE_CHARGE_TIME)
+            ),
         }
 
     @e3dc_call
@@ -1887,6 +1993,58 @@ class E3DCProxy:
             ),
             enabled,
             "set wallbox auto phase switch",
+        )
+
+    @e3dc_call
+    def set_wallbox_auth_required(self, enabled: bool, wallbox_index: int) -> None:
+        """Enable or disable charge authorization for a wallbox."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.WB_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.WB_INDEX, RscpType.UChar8, wallbox_index),
+                    (RscpTag.WB_REQ_SET_AUTH_REQUIRED, RscpType.Bool, enabled),
+                ],
+            ),
+            keepAlive=True,
+        )
+        # The response tag is a success flag, independent of the requested
+        # value: True acknowledges the write, False rejects it.
+        _validate_write_response(
+            result,
+            (RscpTag.WB_SET_AUTH_REQUIRED,),
+            True,
+            "set wallbox charge authorization",
+        )
+
+    @e3dc_call
+    def set_wallbox_rfid_reader_enabled(
+        self, enabled: bool, wallbox_index: int
+    ) -> None:
+        """Enable or disable the RFID reader of a wallbox."""
+        result = self.e3dc.sendRequest(
+            (
+                RscpTag.WB_REQ_DATA,
+                RscpType.Container,
+                [
+                    (RscpTag.WB_INDEX, RscpType.UChar8, wallbox_index),
+                    (
+                        RscpTag.WB_REQ_SET_RFID_READER_ENABLED,
+                        RscpType.Bool,
+                        enabled,
+                    ),
+                ],
+            ),
+            keepAlive=True,
+        )
+        # The response tag is a success flag, independent of the requested
+        # value: True acknowledges the write, False rejects it.
+        _validate_write_response(
+            result,
+            (RscpTag.WB_SET_RFID_READER_ENABLED,),
+            True,
+            "set wallbox RFID reader",
         )
 
     @e3dc_call

@@ -25,6 +25,7 @@ from homeassistant.const import (
     UnitOfPower,
     UnitOfRatio,
     UnitOfTemperature,
+    UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity import DeviceInfo
@@ -39,7 +40,13 @@ from .const import (
     BATTERY_PACK_CALCULATED_SENSORS,
     DOMAIN,
 )
-from .coordinator import E3DCWallbox, E3DCCoordinator, UPDATE_STATUS_OPTIONS
+from .coordinator import (
+    E3DCWallbox,
+    E3DCCoordinator,
+    SESSION_AUTH_TYPE_OPTIONS,
+    SESSION_STATUS_OPTIONS,
+    UPDATE_STATUS_OPTIONS,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1429,6 +1436,73 @@ def _build_wallbox_optional_sensors(
                 wallbox["deviceInfo"],
             )
         )
+
+    if coordinator.has_wallbox_capability(wallbox["index"], "wallbox_session"):
+        session_descriptions = (
+            E3DCSensorEntityDescription(
+                key=f"{wallbox_key}-session-card",
+                translation_key="wallbox-session-card",
+                icon="mdi:card-account-details",
+                entity_registry_enabled_default=False,
+            ),
+            E3DCSensorEntityDescription(
+                key=f"{wallbox_key}-session-auth-type",
+                translation_key="wallbox-session-auth-type",
+                icon="mdi:card-account-details-outline",
+                device_class=SensorDeviceClass.ENUM,
+                options=list(SESSION_AUTH_TYPE_OPTIONS),
+                entity_category=EntityCategory.DIAGNOSTIC,
+                entity_registry_enabled_default=False,
+            ),
+            E3DCSensorEntityDescription(
+                key=f"{wallbox_key}-session-status",
+                translation_key="wallbox-session-status",
+                icon="mdi:ev-station",
+                device_class=SensorDeviceClass.ENUM,
+                options=list(SESSION_STATUS_OPTIONS),
+                entity_registry_enabled_default=False,
+            ),
+            E3DCSensorEntityDescription(
+                key=f"{wallbox_key}-session-energy",
+                translation_key="wallbox-session-energy",
+                icon="mdi:counter",
+                native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
+                suggested_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+                suggested_display_precision=2,
+                device_class=SensorDeviceClass.ENERGY,
+                state_class=SensorStateClass.TOTAL_INCREASING,
+                entity_registry_enabled_default=False,
+            ),
+            E3DCSensorEntityDescription(
+                key=f"{wallbox_key}-session-start",
+                translation_key="wallbox-session-start",
+                icon="mdi:clock-start",
+                device_class=SensorDeviceClass.TIMESTAMP,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                entity_registry_enabled_default=False,
+            ),
+            E3DCSensorEntityDescription(
+                key=f"{wallbox_key}-session-duration",
+                translation_key="wallbox-session-duration",
+                icon="mdi:timer-outline",
+                native_unit_of_measurement=UnitOfTime.SECONDS,
+                suggested_unit_of_measurement=UnitOfTime.MINUTES,
+                suggested_display_precision=1,
+                device_class=SensorDeviceClass.DURATION,
+                state_class=SensorStateClass.MEASUREMENT,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                entity_registry_enabled_default=False,
+            ),
+        )
+        for description in session_descriptions:
+            entities.append(
+                E3DCSensor(
+                    coordinator,
+                    description,
+                    unique_id,
+                    wallbox["deviceInfo"],
+                )
+            )
     return entities
 
 

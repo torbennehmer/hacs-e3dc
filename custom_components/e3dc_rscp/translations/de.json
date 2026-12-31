@@ -910,6 +910,42 @@
             "wallbox-soc": {
                 "name": "Ladezustand"
             },
+            "wallbox-session-card": {
+                "name": "Ladekarte"
+            },
+            "wallbox-session-auth-type": {
+                "name": "Authentifizierungsart",
+                "state": {
+                    "none": "Keine",
+                    "rfid": "RFID",
+                    "qr-code": "QR-Code",
+                    "ocpp": "OCPP"
+                }
+            },
+            "wallbox-session-status": {
+                "name": "Session-Status",
+                "state": {
+                    "charging": "Lädt",
+                    "not-charging": "Lädt nicht",
+                    "waiting-for-pv": "Wartet auf PV",
+                    "waiting-for-authentication": "Wartet auf Authentifizierung",
+                    "finished-charged": "Beendet, geladen",
+                    "finished-did-not-charge": "Beendet, nicht geladen",
+                    "error": "Fehler",
+                    "unauthorized": "Nicht autorisiert",
+                    "emergency-exit": "Notfall-Abbruch",
+                    "unknown": "Unbekannt"
+                }
+            },
+            "wallbox-session-energy": {
+                "name": "Energie der Session"
+            },
+            "wallbox-session-start": {
+                "name": "Start der Session"
+            },
+            "wallbox-session-duration": {
+                "name": "Dauer der Session"
+            },
             "power-mode": {
                 "name": "Modus",
                 "state": {
@@ -992,6 +1028,12 @@
             },
             "wallbox-auto-phase-switch": {
                 "name": "Auto-Phasenumschaltung"
+            },
+            "wallbox-charge-authorization": {
+                "name": "Ladeautorisierung"
+            },
+            "wallbox-rfid-reader": {
+                "name": "RFID-Leser"
             }
         },
         "button": {
