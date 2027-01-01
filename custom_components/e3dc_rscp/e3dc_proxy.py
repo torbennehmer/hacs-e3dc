@@ -188,6 +188,8 @@ class E3DCProxy:
         self._energy_last: dict[str, float] = {}
         self._energy_drops: dict[str, int] = {}
         self._energy_zero_polls: dict[str, int] = {}
+        # Last reported wallbox energy per key, see _hold_energy_jitter.
+        self._wallbox_energy_last: dict[str, float] = {}
 
         if isinstance(_config, ConfigEntry):
             self._host = self._config.data.get(CONF_HOST)
@@ -422,7 +424,29 @@ class E3DCProxy:
     @e3dc_call
     def get_wallbox_data(self, wallbox_index: int) -> dict[str, Any]:
         """Poll current wallbox readings."""
-        return self.e3dc.get_wallbox_data(wbIndex=wallbox_index, keepAlive=True)
+        data = self.e3dc.get_wallbox_data(wbIndex=wallbox_index, keepAlive=True)
+        for key in ("energyAll", "energyNet", "energySun"):
+            if data.get(key) is not None:
+                data[key] = self._hold_energy_jitter(
+                    f"{wallbox_index}-{key}", data[key]
+                )
+        return data
+
+    # Wallbox energy counters can step back by 1 Wh (#241). Decreases up to
+    # this many Wh are jitter, larger ones are passed on.
+    WALLBOX_ENERGY_JITTER_WH = 10
+
+    def _hold_energy_jitter(self, key: str, value: float) -> float:
+        """Keep the last value when a wallbox energy counter steps back slightly.
+
+        The sensors use state class total_increasing, so Home Assistant logs a
+        warning for every decrease.
+        """
+        last = self._wallbox_energy_last.get(key)
+        if last is not None and 0 < last - value <= self.WALLBOX_ENERGY_JITTER_WH:
+            return last
+        self._wallbox_energy_last[key] = value
+        return value
 
     @e3dc_call
     def get_wallbox_identification_data(self, wallbox_index: int) -> dict[str, Any]:
