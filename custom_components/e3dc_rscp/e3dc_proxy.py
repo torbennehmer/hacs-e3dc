@@ -884,6 +884,10 @@ class E3DCProxy:
             metrics = self._pvi_string_metrics(string_index)
             # 1-based string numbers for entity keys (String 1 / String 2).
             prefix = f"pvi-string-{string_index + 1}"
+            # The lifetime counter can briefly read 0 (#472).
+            metrics["energy"] = self._guard_phase_energy(
+                f"{prefix}-energy", metrics["energy"]
+            )
             for metric, value in metrics.items():
                 result[f"{prefix}-{metric}"] = value
         return result
@@ -940,11 +944,11 @@ class E3DCProxy:
         return value
 
     def _guard_phase_energy(self, key: str, value: float | None) -> float | None:
-        """Guard one phase energy counter, including the first polls.
+        """Guard one phase or PV string energy counter, including the first polls.
 
         A near-zero reading right after a restart cannot be compared with a
         previous value. It is reported as unknown until it repeated
-        ENERGY_ZERO_CONFIRM_POLLS times (an unused phase), so a single-poll
+        ENERGY_ZERO_CONFIRM_POLLS times (unused phase or string), so a single-poll
         glitch never reaches the recorder. All other readings go through
         _guard_energy_counter.
         """
