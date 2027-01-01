@@ -159,6 +159,15 @@ def e3dc_call(func) -> Callable[..., Any]:
     return wrapper_handle_e3dc_ex
 
 
+def _rounded_float(value: Any | None, digits: int) -> float | None:
+    """Return value as float without float32 noise, or None if missing.
+
+    RSCP delivers 32 bit floats, so 229.3 arrives as 229.300003051758. Rounding
+    keeps the state, history and automations clean (#412).
+    """
+    return None if value is None else round(float(value), digits)
+
+
 def _sanitize_rscp_value(value: Any) -> Any:
     """Return None for RSCP error strings returned inside response containers."""
     if isinstance(value, str) and value.strip().startswith("RSCP_ERR_"):
@@ -739,12 +748,16 @@ class E3DCProxy:
             for pack_index in pack_indices
         ]
 
-    def _pvi_value(self, req: Any, tag: RscpTag) -> float | None:
-        """Extract a PVI_VALUE float from a tagged response container."""
+    def _pvi_value(
+        self, req: Any, tag: RscpTag, digits: int | None = None
+    ) -> float | None:
+        """Extract a PVI_VALUE float from a tagged response, optionally rounded."""
         found = rscpFindTag(req, tag)
         if found is None:
             return None
         value = rscpFindTagIndex(found, RscpTag.PVI_VALUE)
+        if digits is not None:
+            return _rounded_float(value, digits)
         return None if value is None else float(value)
 
     def _pvi_phase_metrics(self, phase_index: int) -> dict[str, float | None]:
@@ -764,8 +777,8 @@ class E3DCProxy:
         )
         return {
             "power": self._pvi_value(req, RscpTag.PVI_AC_POWER),
-            "voltage": self._pvi_value(req, RscpTag.PVI_AC_VOLTAGE),
-            "current": self._pvi_value(req, RscpTag.PVI_AC_CURRENT),
+            "voltage": self._pvi_value(req, RscpTag.PVI_AC_VOLTAGE, 1),
+            "current": self._pvi_value(req, RscpTag.PVI_AC_CURRENT, 2),
         }
 
     def _pvi_aux_metrics(self) -> dict[str, Any]:
@@ -785,7 +798,7 @@ class E3DCProxy:
             keepAlive=True,
         )
         result: dict[str, Any] = {
-            "pvi-frequency": self._pvi_value(req, RscpTag.PVI_AC_FREQUENCY),
+            "pvi-frequency": self._pvi_value(req, RscpTag.PVI_AC_FREQUENCY, 2),
             "pvi-system-mode": rscpFindTagIndex(req, RscpTag.PVI_SYSTEM_MODE),
             "pvi-power-mode": rscpFindTagIndex(req, RscpTag.PVI_POWER_MODE),
         }
@@ -805,7 +818,7 @@ class E3DCProxy:
             )
             # 1-based sensor numbers for entity keys.
             result[f"pvi-temperature-{temp_index + 1}"] = self._pvi_value(
-                temp_req, RscpTag.PVI_TEMPERATURE
+                temp_req, RscpTag.PVI_TEMPERATURE, 1
             )
         return result
 
@@ -990,8 +1003,7 @@ class E3DCProxy:
                         grid_energy[phase] = None if raw is None else float(raw)
                     voltage = meter.get("voltage") or {}
                     for phase in phases:
-                        raw = voltage.get(phase)
-                        grid_voltage[phase] = None if raw is None else float(raw)
+                        grid_voltage[phase] = _rounded_float(voltage.get(phase), 1)
                     continue
 
                 result[config["key"]] = sum(power.values())
@@ -1021,9 +1033,8 @@ class E3DCProxy:
                     additional[phase] += power[phase]
                     key = phase.lower()
                     result[f"{config['key']}-{key}"] = power[phase]
-                    raw_voltage = voltage.get(phase)
-                    result[f"{config['key']}-voltage-{key}"] = (
-                        None if raw_voltage is None else float(raw_voltage)
+                    result[f"{config['key']}-voltage-{key}"] = _rounded_float(
+                        voltage.get(phase), 1
                     )
                     result[f"{config['key']}-energy-{key}"] = phase_energy[phase]
 
