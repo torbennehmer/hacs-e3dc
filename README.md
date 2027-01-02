@@ -193,8 +193,8 @@ Currently, the following features of pye3dc are not supported:
 
 Optional monitoring entities are probed once at startup using RSCP capability
 probes and only created when the connected E3DC model supports the feature.
-New diagnostic/monitoring entities are disabled by default to keep recorder
-load down.
+Most diagnostic/monitoring entities are disabled by default to keep recorder
+load down. The tables below list the default for each entity.
 
 ### System Info Extended
 
@@ -227,12 +227,13 @@ Indices are discovered from the device and polled every 60 seconds.
 ### Battery Extended
 
 Cell voltages are polled every 60 seconds for every discovered battery pack.
-All sensors are diagnostic entities and disabled by default.
+All sensors are diagnostic entities and enabled by default. They are only
+created when the option to create battery devices is active.
 
 | Entity | Unit | Enabled by default | Description |
 |--------|------|--------------------|-------------|
-| Max cell voltage | V | no | Highest individual cell voltage |
-| Min cell voltage | V | no | Lowest individual cell voltage |
+| Max cell voltage | V | yes | Highest individual cell voltage |
+| Min cell voltage | V | yes | Lowest individual cell voltage |
 
 ### PV Inverter Extended
 
@@ -252,13 +253,13 @@ grid outage.
 
 ### EMS Extended
 
-EMS monitoring values are gated per capability. Used limits and extended
-settings poll every 5 minutes. All new EMS entities are diagnostic and
-disabled by default.
+EMS monitoring values are gated per capability. Used limits poll every
+60 seconds, extended settings every 5 minutes. All EMS entities are diagnostic.
+Only the used charge limit is enabled by default.
 
 | Entity | Unit | Enabled by default | Description |
 |--------|------|--------------------|-------------|
-| Used charge limit | W | no | Currently active charge power limit |
+| Used charge limit | W | yes | Currently active charge power limit |
 | Used discharge limit | W | no | Currently active discharge power limit |
 | Maximum fuse power | W | no | Maximum fuse power setting (read-only) |
 | Agreed connection power | W | no | Agreed active connection power (Vereinbarte Anschlusswirkleistung) |
@@ -393,7 +394,7 @@ The integration exposes a diagnostic sensor **Saved error history**
 |---|---|
 | **State** | Number of stored history entries |
 | **Update interval** | Every 5 minutes |
-| **Default** | Disabled — enable it under the E3DC device entities |
+| **Default** | Enabled |
 | **Availability** | Only created if the E3DC answers the request |
 
 ### Attributes

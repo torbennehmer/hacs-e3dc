@@ -962,10 +962,10 @@ class E3DCCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 include_power=True, include_energy=slow_due
             )
 
-        if slow_due:
             _LOGGER.debug("Polling EMS limits data")
             await self._load_and_process_ems_limits()
 
+        if slow_due:
             _LOGGER.debug("Polling EMS extended settings")
             await self._load_and_process_ems_extended()
 
