@@ -593,8 +593,11 @@ class E3DCProxy:
                 retries=retries,
                 keepAlive=True,
             )
-            result[f"energy-l{phase + 1}"] = self._pvi_value(
-                req, RscpTag.PVI_AC_ENERGY_ALL
+            # Same guard as for the powermeters, so a brief zero is not booked as
+            # a meter reset.
+            result[f"energy-l{phase + 1}"] = self._guard_phase_energy(
+                f"pvi-{pvi_index}-ac-energy-l{phase + 1}",
+                self._pvi_value(req, RscpTag.PVI_AC_ENERGY_ALL),
             )
         return result
 
