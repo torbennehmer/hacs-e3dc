@@ -96,16 +96,18 @@ def test_unused_string_becomes_available_after_restart() -> None:
     proxy = _make_proxy()
     results = [
         _poll(proxy, 9_000_000.0, 0.0)[STRING_2]
-        for _ in range(E3DCProxy.ENERGY_ZERO_CONFIRM_POLLS + 1)
+        for _ in range(E3DCProxy.ENERGY_DROP_TOLERANCE + 1)
     ]
-    unknown = E3DCProxy.ENERGY_ZERO_CONFIRM_POLLS - 1
+    unknown = E3DCProxy.ENERGY_DROP_TOLERANCE - 1
     assert results[:unknown] == [None] * unknown
     assert results[unknown:] == [pytest.approx(0.0)] * 2
 
 
-def test_single_poll_zero_after_restart_is_unknown() -> None:
-    """A 0 on the first poll is not reported, the real value is."""
+@pytest.mark.parametrize("polls", [1, 3, 6])
+def test_short_zero_after_restart_is_unknown(polls: int) -> None:
+    """A 0 on the first polls is not reported, the real value is."""
     proxy = _make_proxy()
-    assert _poll(proxy, 0.0, 7_000_000.0)[STRING_1] is None
+    for _ in range(polls):
+        assert _poll(proxy, 0.0, 7_000_000.0)[STRING_1] is None
     result = _poll(proxy, 9_000_000.0, 7_000_000.0)
     assert result[STRING_1] == pytest.approx(9_000_000.0)
