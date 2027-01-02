@@ -30,6 +30,7 @@ import logging
 import struct
 
 from e3dc import _e3dc_rscp_local
+from e3dc._RSCPEncryptDecrypt import BLOCK_SIZE
 from e3dc._rscpLib import endianSwapUint16, rscpDecode
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,6 +61,11 @@ def _receive_full_frame(self: _e3dc_rscp_local.E3DC_RSCP_local):
     every iteration, and only commit the real, persistent
     ``self.encdec`` state once we know the full frame is available --
     matching exactly what would happen if it had arrived in one read.
+
+    ``decrypt()`` also strips the zero padding from the last block and
+    cannot tell it apart from null bytes that belong to the frame, e.g.
+    a CRC32 ending in 0x00. Those bytes are restored here, otherwise a
+    complete frame looks too short and ``recv()`` blocks until timeout.
     """
     ciphertext = b""
 
@@ -70,7 +76,9 @@ def _receive_full_frame(self: _e3dc_rscp_local.E3DC_RSCP_local):
         ciphertext += chunk
 
         probe_encdec = copy.copy(self.encdec)
-        plaintext = probe_encdec.decrypt(ciphertext)
+        # Measure completeness by the decrypted blocks, not the stripped text.
+        decrypted_size = len(ciphertext) // BLOCK_SIZE * BLOCK_SIZE
+        plaintext = probe_encdec.decrypt(ciphertext).ljust(decrypted_size, b"\x00")
 
         if len(plaintext) < _HEADER_SIZE:
             continue
@@ -89,7 +97,8 @@ def _receive_full_frame(self: _e3dc_rscp_local.E3DC_RSCP_local):
                 )
             # Advance the real, persistent decrypt state exactly once,
             # as if the full ciphertext had arrived in a single read.
-            final_plaintext = self.encdec.decrypt(ciphertext)
+            # The CRC check needs the exact frame length, so pad only up to it.
+            final_plaintext = self.encdec.decrypt(ciphertext).ljust(needed, b"\x00")
             return rscpDecode(final_plaintext)[0]
 
         _LOGGER.debug(
