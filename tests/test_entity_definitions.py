@@ -271,3 +271,121 @@ def test_ems_entities_disabled_and_translated():
         de["entity"]["sensor"]["ems-connected-power"]["name"]
         == "Vereinbarte Anschlusswirkleistung"
     )
+
+
+def test_wallbox_optional_sensors_are_per_wallbox_and_disabled():
+    """Wallbox diagnostics and phases are created only for supported wallboxes."""
+    from unittest.mock import MagicMock
+
+    from custom_components.e3dc_rscp.sensor import _build_wallbox_optional_sensors
+
+    wallbox0 = {"index": 0, "key": "wb0", "deviceInfo": MagicMock()}
+    wallbox1 = {"index": 1, "key": "wb1", "deviceInfo": MagicMock()}
+    coordinator = MagicMock()
+    coordinator.has_wallbox_capability.side_effect = lambda idx, name: (
+        idx == 0 and name in ("wallbox_diag", "wallbox_phases")
+    )
+
+    sensors0 = _build_wallbox_optional_sensors(coordinator, wallbox0, "wb0")
+    keys0 = {e.entity_description.key for e in sensors0}
+    assert keys0 == {
+        "wb0-diag-errors",
+        "wb0-diag-warnings",
+        "wb0-diag-temp-1",
+        "wb0-diag-temp-2",
+        "wb0-power-l1",
+        "wb0-power-l2",
+        "wb0-power-l3",
+        "wb0-energy-l1",
+        "wb0-energy-l2",
+        "wb0-energy-l3",
+        "wb0-active-phases",
+    }
+    assert all(
+        e.entity_description.entity_registry_enabled_default is False for e in sensors0
+    )
+    assert all("_" not in key for key in keys0)
+
+    sensors1 = _build_wallbox_optional_sensors(coordinator, wallbox1, "wb1")
+    assert sensors1 == []
+
+
+def test_translations_cover_wallbox_entities():
+    """Wallbox diagnostic and phase translation keys exist everywhere."""
+    files = [
+        Path("custom_components/e3dc_rscp/strings.json"),
+        TRANSLATIONS_DIR / "en.json",
+        TRANSLATIONS_DIR / "de.json",
+    ]
+    keys = [
+        "wallbox-diag-errors",
+        "wallbox-diag-warnings",
+        "wallbox-diag-temp-1",
+        "wallbox-diag-temp-2",
+        "wallbox-power-phase",
+        "wallbox-energy-phase",
+        "wallbox-active-phases",
+    ]
+    for path in files:
+        sensor_translations = json.loads(path.read_text())["entity"]["sensor"]
+        for key in keys:
+            assert key in sensor_translations, (path, key)
+
+
+def test_all_new_monitoring_entities_disabled_by_default():
+    """Every static monitoring entity added by the split PRs is disabled."""
+    new_sensor_keys = {
+        "sys-fs-use-percent",
+        "sys-fs-size",
+        "sys-ip-address",
+        "sys-update-status",
+        "ems-used-charge-limit",
+        "ems-used-discharge-limit",
+        "ems-max-fuse-power",
+        "ems-connected-power",
+        "ems-ep-delay",
+    }
+    sensors = _descriptions_by_key()
+    for key in new_sensor_keys:
+        assert sensors[key].entity_registry_enabled_default is False, key
+        assert "_" not in key, key
+    binary = {
+        description.key: description
+        for description in binary_sensor_platform.SENSOR_DESCRIPTIONS
+    }
+    for key in (
+        "sys-server-online",
+        "sys-system-rebooting",
+    ):
+        assert binary[key].entity_registry_enabled_default is False, key
+        assert "_" not in key, key
+
+    for template in sensor_platform.PVI_SENSOR_DESCRIPTION_TEMPLATES:
+        assert template.entity_registry_enabled_default is False
+        assert "_" not in template.key
+    for template in sensor_platform.DCDC_SENSOR_DESCRIPTION_TEMPLATES:
+        assert template.entity_registry_enabled_default is False
+        assert "_" not in template.key
+    for _, template in sensor_platform.BATTERY_EXTENDED_SENSOR_DESCRIPTIONS:
+        assert template.entity_registry_enabled_default is False
+        assert "_" not in template.key
+
+
+def test_no_registry_cleanup_based_on_capabilities():
+    """Capability probing must never remove entity registry entries."""
+    init_source = Path("custom_components/e3dc_rscp/__init__.py").read_text()
+    assert "_REMOVED_ENTITY_KEYS_BY_DOMAIN" not in init_source
+    assert "_async_cleanup_removed_definitions" not in init_source
+    assert "async_detect_wallbox_capabilities" in init_source
+
+
+def test_probe_does_not_reload_entry_or_match_error_text():
+    """Probe classification uses RSCP error codes and never reloads the entry."""
+    coordinator_source = Path("custom_components/e3dc_rscp/coordinator.py").read_text()
+    proxy_source = Path("custom_components/e3dc_rscp/e3dc_proxy.py").read_text()
+    assert "async_schedule_reload" not in coordinator_source
+    assert '"E3DC not available"' not in coordinator_source
+    # Error names are derived from the RscpError enum instead of hard-coded strings.
+    assert "RscpError.RSCP_ERR_UNKNOWN_TAG.name" in proxy_source
+    assert "RscpError.RSCP_ERR_NOT_HANDLED.name" in proxy_source
+    assert "RscpError.RSCP_ERR_NOT_AVAILABLE.name" in proxy_source
