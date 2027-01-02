@@ -897,9 +897,12 @@ class E3DCProxy:
             metrics = self._pvi_string_metrics(string_index)
             # 1-based string numbers for entity keys (String 1 / String 2).
             prefix = f"pvi-string-{string_index + 1}"
-            # The lifetime counter can briefly read 0 (#472).
+            # The lifetime counter can read 0 for up to about 30 s (#472), also
+            # right after a restart, so a 0 needs the full tolerance there too.
             metrics["energy"] = self._guard_phase_energy(
-                f"{prefix}-energy", metrics["energy"]
+                f"{prefix}-energy",
+                metrics["energy"],
+                zero_confirm_polls=self.ENERGY_DROP_TOLERANCE,
             )
             for metric, value in metrics.items():
                 result[f"{prefix}-{metric}"] = value
@@ -956,13 +959,18 @@ class E3DCProxy:
         self._energy_last[key] = value
         return value
 
-    def _guard_phase_energy(self, key: str, value: float | None) -> float | None:
+    def _guard_phase_energy(
+        self,
+        key: str,
+        value: float | None,
+        zero_confirm_polls: int = ENERGY_ZERO_CONFIRM_POLLS,
+    ) -> float | None:
         """Guard one phase or PV string energy counter, including the first polls.
 
         A near-zero reading right after a restart cannot be compared with a
         previous value. It is reported as unknown until it repeated
-        ENERGY_ZERO_CONFIRM_POLLS times (unused phase or string), so a single-poll
-        glitch never reaches the recorder. All other readings go through
+        zero_confirm_polls times (unused phase or string), so a shorter glitch
+        never reaches the recorder. All other readings go through
         _guard_energy_counter.
         """
         if value is None:
@@ -973,7 +981,7 @@ class E3DCProxy:
         ):
             polls = self._energy_zero_polls.get(key, 0) + 1
             self._energy_zero_polls[key] = polls
-            if polls < self.ENERGY_ZERO_CONFIRM_POLLS:
+            if polls < zero_confirm_polls:
                 return None
         self._energy_zero_polls[key] = 0
         return self._guard_energy_counter(key, value)
