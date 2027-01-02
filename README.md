@@ -253,9 +253,9 @@ grid outage.
 
 ### EMS Extended
 
-EMS monitoring values are gated per capability. Used limits and extended
-settings poll every 5 minutes. All EMS entities are diagnostic. Only the used
-charge limit is enabled by default.
+EMS monitoring values are gated per capability. Used limits poll every
+60 seconds, extended settings every 5 minutes. All EMS entities are diagnostic.
+Only the used charge limit is enabled by default.
 
 | Entity | Unit | Enabled by default | Description |
 |--------|------|--------------------|-------------|
