@@ -47,6 +47,13 @@ def test_new_system_entities_disabled_by_default():
         assert binary[key].entity_registry_enabled_default is False, key
 
 
+def test_power_and_saved_error_sensors_enabled_by_default():
+    """Net power and the saved error history are enabled by default."""
+    sensors = _descriptions_by_key()
+    for key in ("grid-netchange", "battery-netchange", "system-saved-errors"):
+        assert sensors[key].entity_registry_enabled_default is True, key
+
+
 def test_system_capability_mapping():
     """Capability maps gate system entities."""
 
@@ -137,7 +144,7 @@ def test_battery_and_dcdc_entity_builders_cover_indices():
         "bat-2-min-cell-voltage",
     }
     assert all(
-        e.entity_description.entity_registry_enabled_default is False for e in battery
+        e.entity_description.entity_registry_enabled_default is True for e in battery
     )
 
 

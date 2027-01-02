@@ -147,7 +147,6 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
         entity_category=EntityCategory.DIAGNOSTIC,
         state_class=SensorStateClass.MEASUREMENT,
         attributes_key="system-saved-errors-list",
-        entity_registry_enabled_default=False,
     ),
     E3DCSensorEntityDescription(
         key="system-derate-percent",
@@ -283,7 +282,6 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
         suggested_display_precision=2,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        entity_registry_enabled_default=False,
     ),
     E3DCSensorEntityDescription(
         key="grid-consumption",
@@ -435,7 +433,6 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
         suggested_display_precision=2,
         device_class=SensorDeviceClass.POWER,
         state_class=SensorStateClass.MEASUREMENT,
-        entity_registry_enabled_default=False,
     ),
     E3DCSensorEntityDescription(
         key="battery-discharge",
@@ -792,7 +789,6 @@ BATTERY_EXTENDED_SENSOR_DESCRIPTIONS: Final[
             state_class=SensorStateClass.MEASUREMENT,
             entity_category=EntityCategory.DIAGNOSTIC,
             suggested_display_precision=3,
-            entity_registry_enabled_default=False,
         ),
     ),
     (
@@ -806,7 +802,6 @@ BATTERY_EXTENDED_SENSOR_DESCRIPTIONS: Final[
             state_class=SensorStateClass.MEASUREMENT,
             entity_category=EntityCategory.DIAGNOSTIC,
             suggested_display_precision=3,
-            entity_registry_enabled_default=False,
         ),
     ),
 )
