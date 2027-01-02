@@ -241,10 +241,10 @@ def test_translations_cover_pvi_entities():
 
 
 def test_ems_entities_disabled_and_translated():
-    """EMS monitoring entities are disabled by default and translated."""
+    """Only the used charge limit is enabled by default, all are translated."""
     sensors = _descriptions_by_key()
+    assert sensors["ems-used-charge-limit"].entity_registry_enabled_default is True
     for key in (
-        "ems-used-charge-limit",
         "ems-used-discharge-limit",
         "ems-max-fuse-power",
         "ems-connected-power",

@@ -63,6 +63,7 @@ _DEFAULT_ENABLE_TRANSLATION_KEYS = frozenset(
         "system-saved-errors",
         "bat-max-cell-voltage",
         "bat-min-cell-voltage",
+        "ems-used-charge-limit",
     }
 )
 

@@ -254,12 +254,12 @@ grid outage.
 ### EMS Extended
 
 EMS monitoring values are gated per capability. Used limits and extended
-settings poll every 5 minutes. All new EMS entities are diagnostic and
-disabled by default.
+settings poll every 5 minutes. All EMS entities are diagnostic. Only the used
+charge limit is enabled by default.
 
 | Entity | Unit | Enabled by default | Description |
 |--------|------|--------------------|-------------|
-| Used charge limit | W | no | Currently active charge power limit |
+| Used charge limit | W | yes | Currently active charge power limit |
 | Used discharge limit | W | no | Currently active discharge power limit |
 | Maximum fuse power | W | no | Maximum fuse power setting (read-only) |
 | Agreed connection power | W | no | Agreed active connection power (Vereinbarte Anschlusswirkleistung) |

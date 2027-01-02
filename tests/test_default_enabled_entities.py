@@ -14,6 +14,7 @@ ENTITIES = [
     ("system-saved-errors", "system-saved-errors"),
     ("bat-0-max-cell-voltage", "bat-max-cell-voltage"),
     ("bat-0-min-cell-voltage", "bat-min-cell-voltage"),
+    ("ems-used-charge-limit", "ems-used-charge-limit"),
 ]
 
 
@@ -72,8 +73,8 @@ async def test_other_integration_disabled_entity_stays_disabled(hass, config_ent
         await _disabled_by_after_setup(
             hass,
             config_entry,
-            "ems-used-charge-limit",
-            "ems-used-charge-limit",
+            "ems-used-discharge-limit",
+            "ems-used-discharge-limit",
             er.RegistryEntryDisabler.INTEGRATION,
         )
         is er.RegistryEntryDisabler.INTEGRATION

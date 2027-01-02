@@ -588,7 +588,6 @@ SENSOR_DESCRIPTIONS: Final[tuple[E3DCSensorEntityDescription, ...]] = (
     E3DCSensorEntityDescription(
         key="ems-used-charge-limit",
         translation_key="ems-used-charge-limit",
-        entity_registry_enabled_default=False,
         icon="mdi:battery-arrow-up",
         native_unit_of_measurement=UnitOfPower.WATT,
         device_class=SensorDeviceClass.POWER,
